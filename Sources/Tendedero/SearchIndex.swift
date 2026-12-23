@@ -17,12 +17,12 @@ final class SearchIndex {
     private var entries: [String: Entry] = [:]
     private var reading: Set<String> = []
     private var saveWork: DispatchWorkItem?
-    private let queue = DispatchQueue(label: "app.tendedero.read-text", qos: .utility)
+    private let queue = DispatchQueue(label: "io.github.mohamed-bazara.pegline.read-text", qos: .utility)
     /// Called when new words arrive, so a search under way sees them.
     var onChange: () -> Void = {}
 
     private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Tendedero/SearchIndex.json")
+        .appendingPathComponent("Pegline/SearchIndex.json")
 
     init() {
         if let data = try? Data(contentsOf: Self.file),

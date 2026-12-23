@@ -372,7 +372,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits.")
         alert.addButton(withTitle: L("Turn on"))
         alert.addButton(withTitle: L("Not now"))
-        if let icon = NSImage(named: "Tendedero") ?? NSApp.applicationIconImage { alert.icon = icon }
+        if let icon = NSImage(named: "Pegline") ?? NSApp.applicationIconImage { alert.icon = icon }
         // A menu bar app that does not open at login is gone after the first
         // restart, so the first launch offers it too, ticked.
         let login = Self.shouldOfferLogin ? NSButton(checkboxWithTitle: L("Open at login"), target: nil, action: nil) : nil
@@ -405,7 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = L("Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar.")
         alert.addButton(withTitle: L("Turn on"))
         alert.addButton(withTitle: L("Not now"))
-        if let icon = NSImage(named: "Tendedero") ?? NSApp.applicationIconImage { alert.icon = icon }
+        if let icon = NSImage(named: "Pegline") ?? NSApp.applicationIconImage { alert.icon = icon }
         let kinds: [(String, ReferenceWritableKeyPath<ClipboardWatcher.Type, Bool>)] = [
             (L("Images"), \.imagesEnabled), (L("Text"), \.textEnabled), (L("Links"), \.linksEnabled),
         ]
@@ -458,7 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = L("Tendedero does not open when you log in, so after a restart the line is gone until you open it again.")
         alert.addButton(withTitle: L("Open at login"))
         alert.addButton(withTitle: L("Not now"))
-        if let icon = NSImage(named: "Tendedero") ?? NSApp.applicationIconImage { alert.icon = icon }
+        if let icon = NSImage(named: "Pegline") ?? NSApp.applicationIconImage { alert.icon = icon }
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn { openAtLogin() }
     }
@@ -1409,7 +1409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = L("How many photos the line keeps, from 1 to 100.")
         alert.addButton(withTitle: L("OK"))
         alert.addButton(withTitle: L("Cancel"))
-        if let icon = NSImage(named: "Tendedero") ?? NSApp.applicationIconImage { alert.icon = icon }
+        if let icon = NSImage(named: "Pegline") ?? NSApp.applicationIconImage { alert.icon = icon }
 
         let range = Line.keepRange
         let formatter = NumberFormatter()
@@ -1453,7 +1453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = L("How long a photo stays on the line, up to 30 days.")
         alert.addButton(withTitle: L("OK"))
         alert.addButton(withTitle: L("Cancel"))
-        if let icon = NSImage(named: "Tendedero") ?? NSApp.applicationIconImage { alert.icon = icon }
+        if let icon = NSImage(named: "Pegline") ?? NSApp.applicationIconImage { alert.icon = icon }
 
         let picker = DurationPicker(minutes: Line.keepMinutes ?? 24 * 60, range: Line.keepMinutesRange)
         alert.accessoryView = picker.view
@@ -1564,7 +1564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateStatusIcon() {
         let on = ClipboardWatcher.isEnabled
         let count = line.liveCount
-        let description = on ? L("Tendedero, hanging copied images") : "Tendedero"
+        let description = on ? L("Tendedero, hanging copied images") : "Pegline"
         let state = count == 0 ? L("The line is empty") : String(format: L("%d on the line"), count)
         let image = NSImage(systemSymbolName: on ? "tshirt.fill" : "tshirt",
                             accessibilityDescription: "\(description), \(state)")
@@ -1650,7 +1650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let locations = NSMenu()
         let fm = FileManager.default
         let pictures = fm.displayName(atPath: Inbox.defaultFolder.deletingLastPathComponent().path)
-        let ownItem = ClosureMenuItem("\(pictures) › Tendedero") { [weak self] in
+        let ownItem = ClosureMenuItem("\(pictures) › Pegline") { [weak self] in
             self?.setScreenshotFolder(nil)
         }
         ownItem.state = Inbox.folder.standardizedFileURL == Inbox.defaultFolder.standardizedFileURL ? .on : .off
@@ -1928,8 +1928,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(login)
 
         // The app never connects to anything, so it cannot tell when a new
-        // version is out. The website can: it is opened with this version
-        // and language, and says whether there is a newer one.
+        // version is out. The page on GitHub can.
         menu.addItem(ClosureMenuItem(L("Check for Updates…")) {
             NSWorkspace.shared.open(AppDelegate.updatesURL)
         })
@@ -1940,18 +1939,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         })
     }
 
-    /// tendedero.app with the running version, and the menus' language when
-    /// the website has it too, so the page answers in the same words.
-    private static var updatesURL: URL {
-        var components = URLComponents(string: "https://tendedero.app/")!
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        var query = [URLQueryItem(name: "update", value: version)]
-        if let language = Bundle.main.preferredLocalizations.first, ["en", "es", "gl", "fr", "pt-BR", "ja", "ko", "zh-Hans"].contains(language) {
-            query.append(URLQueryItem(name: "lang", value: language))
-        }
-        components.queryItems = query
-        return components.url!
-    }
+    /// The fork on GitHub, which also shows how far it is behind Tendedero.
+    private static let updatesURL = URL(string: "https://github.com/mohamed-bazara/pegline")!
 
     private static func toggleLaunchAtLogin() {
         do {

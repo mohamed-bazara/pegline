@@ -588,7 +588,7 @@ final class SecretDragProvider: NSObject, NSPasteboardItemDataProvider {
                   CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0).contains(point),
                   (window[kCGWindowAlpha as String] as? CGFloat ?? 1) > 0,
                   let owner = window[kCGWindowOwnerName as String] as? String,
-                  owner != "Tendedero" else { continue }
+                  owner != "Pegline" else { continue }
             // The drag image and the menu bar sit above everything; skip them.
             if owner == "Window Server" || owner == "Dock" && (window[kCGWindowLayer as String] as? Int ?? 0) > 0 { continue }
             return owner == "Finder"

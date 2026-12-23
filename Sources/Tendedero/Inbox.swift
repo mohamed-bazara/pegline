@@ -20,11 +20,11 @@ import Foundation
 /// is watching.
 enum Inbox {
     static let defaultFolder: URL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Tendedero", isDirectory: true)
+        .appendingPathComponent("Pegline", isDirectory: true)
 
     static let privateFolder: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("Tendedero/Screenshots", isDirectory: true)
+        return base.appendingPathComponent("Pegline/Screenshots", isDirectory: true)
     }()
 
     private static let domain = "com.apple.screencapture" as CFString

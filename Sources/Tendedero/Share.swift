@@ -22,7 +22,7 @@ final class Share: NSObject, NSSharingServicePickerDelegate, NSSharingServiceDel
     /// space and is made at once. Kept in a private folder and cleared after
     /// an hour, when the app starts and when it quits.
     private static let folder = FileManager.default.temporaryDirectory
-        .appendingPathComponent("Tendedero-Sharing", isDirectory: true)
+        .appendingPathComponent("Pegline-Sharing", isDirectory: true)
 
     /// The share panel hangs from a view, and the photo's own view is gone
     /// once the line puts itself away. An invisible window in the card's

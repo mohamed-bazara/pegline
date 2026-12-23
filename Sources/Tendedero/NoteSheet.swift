@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 enum NoteFolder {
     /// Fixed, so it stays put even if screenshots ever go somewhere else.
     static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Tendedero/Notes", isDirectory: true)
+        .appendingPathComponent("Pegline/Notes", isDirectory: true)
 
     static func contains(_ url: URL) -> Bool {
         url.deletingLastPathComponent().standardizedFileURL.path == Self.url.standardizedFileURL.path

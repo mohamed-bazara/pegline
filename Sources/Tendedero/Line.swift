@@ -5,7 +5,7 @@ import ImageIO
 import os
 import UniformTypeIdentifiers
 
-let log = Logger(subsystem: "app.tendedero.Tendedero", category: "line")
+let log = Logger(subsystem: "io.github.mohamed-bazara.pegline", category: "line")
 
 /// One screenshot hanging on the line.
 struct Pegged: Identifiable, Equatable {
@@ -1199,7 +1199,7 @@ final class Line: ObservableObject {
 
     /// Starting a sound takes the audio system a frame or two, so it starts
     /// off the main thread, where it would hold up the photo it goes with.
-    private static let sounds = DispatchQueue(label: "app.tendedero.sounds", qos: .userInitiated)
+    private static let sounds = DispatchQueue(label: "io.github.mohamed-bazara.pegline.sounds", qos: .userInitiated)
 
     private func play(_ name: String, volume: Float) {
         guard soundOn, let sound = NSSound(named: name)?.copy() as? NSSound else { return }
@@ -1211,7 +1211,7 @@ final class Line: ObservableObject {
     /// clipboard or being dragged.
     nonisolated static func shareableCopies(_ kind: String) -> URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "Tendedero", isDirectory: true)
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "Pegline", isDirectory: true)
             .appendingPathComponent(kind, isDirectory: true)
     }
     static var clipboardCopies: URL { shareableCopies("Copied") }
@@ -1321,7 +1321,7 @@ func lightPageRTF(_ data: Data) -> Data {
 
 /// Marks a pasteboard written by the line itself, so copying a note off the
 /// line does not hang it again.
-let selfCopyType = NSPasteboard.PasteboardType("app.tendedero.SelfCopy")
+let selfCopyType = NSPasteboard.PasteboardType("io.github.mohamed-bazara.pegline.SelfCopy")
 
 /// The default size covers a card at twice its size in points, as on a
 /// Retina screen, and no more: every photo on the line keeps one in memory.

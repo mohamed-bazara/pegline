@@ -1,11 +1,11 @@
 #!/bin/bash
-# Builds Tendedero.app into ./build without needing Xcode.
+# Builds Pegline.app into ./build without needing Xcode.
 # Usage: scripts/build-app.sh [debug|release]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-release}"
-APP="build/Tendedero.app"
+APP="build/Pegline.app"
 VERSION="2.3.0"
 
 # Builds one architecture and prints the binary's path.
@@ -34,18 +34,18 @@ BIN="$OUT/Tendedero"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/Tendedero"
+cp "$BIN" "$APP/Contents/MacOS/Pegline"
 
 # Icon
 WORK="$(mktemp -d)"
-swift scripts/make-icon.swift "$WORK/icon.png"
-ICONSET="$WORK/Tendedero.iconset"
+swift scripts/make-pegline-icon.swift "$WORK/icon.png"
+ICONSET="$WORK/Pegline.iconset"
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
   sips -z $s $s "$WORK/icon.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
   sips -z $((s*2)) $((s*2)) "$WORK/icon.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Tendedero.icns"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Pegline.icns"
 rm -rf "$WORK"
 
 # Translations: one folder per language, listed in Info.plist so macOS knows
@@ -53,6 +53,8 @@ rm -rf "$WORK"
 LANGUAGES=""
 for dir in Sources/Tendedero/Resources/*.lproj; do
   cp -R "$dir" "$APP/Contents/Resources/"
+  # The translations still say Tendedero, see Localization.swift.
+  sed -i '' 's/Tendedero/Pegline/g' "$APP/Contents/Resources/$(basename "$dir")"/*.strings
   LANGUAGES="$LANGUAGES<string>$(basename "$dir" .lproj)</string>"
 done
 
@@ -61,11 +63,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Tendedero</string>
-  <key>CFBundleDisplayName</key><string>Tendedero</string>
-  <key>CFBundleIdentifier</key><string>app.tendedero.Tendedero</string>
-  <key>CFBundleExecutable</key><string>Tendedero</string>
-  <key>CFBundleIconFile</key><string>Tendedero</string>
+  <key>CFBundleName</key><string>Pegline</string>
+  <key>CFBundleDisplayName</key><string>Pegline</string>
+  <key>CFBundleIdentifier</key><string>io.github.mohamed-bazara.pegline</string>
+  <key>CFBundleExecutable</key><string>Pegline</string>
+  <key>CFBundleIconFile</key><string>Pegline</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>17</string>
@@ -75,17 +77,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>Tendedero watches the folder where macOS saves your screenshots so it can hang them on the line.</string>
+  <string>Pegline watches the folder where macOS saves your screenshots so it can hang them on the line.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Tendedero watches the folder you chose so it can hang new images on the line.</string>
+  <string>Pegline watches the folder you chose so it can hang new images on the line.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>Tendedero watches the folder you chose so it can hang new images on the line.</string>
+  <string>Pegline watches the folder you chose so it can hang new images on the line.</string>
   <key>NSServices</key>
   <array>
     <dict>
-      <key>NSMenuItem</key><dict><key>default</key><string>Hang on Tendedero</string></dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Hang on Pegline</string></dict>
       <key>NSMessage</key><string>hangOnLine</string>
-      <key>NSPortName</key><string>Tendedero</string>
+      <key>NSPortName</key><string>Pegline</string>
       <key>NSRequiredContext</key><dict/>
       <key>NSSendFileTypes</key><array><string>public.image</string><string>public.plain-text</string><string>public.rtf</string></array>
     </dict>

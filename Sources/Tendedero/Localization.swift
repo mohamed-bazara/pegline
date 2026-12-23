@@ -6,6 +6,10 @@ import Foundation
 ///
 /// The folders are copied into the app by `scripts/build-app.sh`. Running the
 /// bare binary, outside the app, shows English.
+///
+/// Pegline is a fork of Tendedero. The code and the translations keep saying
+/// Tendedero, so changes from the original merge cleanly: the name is swapped
+/// here, and in the copied translations by `scripts/build-app.sh`.
 func L(_ english: String) -> String {
-    NSLocalizedString(english, comment: "")
+    NSLocalizedString(english.replacingOccurrences(of: "Tendedero", with: "Pegline"), comment: "")
 }
