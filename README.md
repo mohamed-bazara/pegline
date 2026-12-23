@@ -46,8 +46,10 @@ scripts/test-selection.sh
 - Screenshots stay in the folder macOS saves them to. Pegline never changes it.
 - Opened from Finder or Spotlight, it shows a settings window.
 
-Noticing a paste and pasting for you need the Accessibility permission, which
-the settings window asks for. Everything else works without it.
+Noticing a paste and pasting for you need a permission, which the settings
+window asks for. Everything else works without it. Up to macOS 27.2 it is called
+Accessibility. Since 27.3 it is System & App Protection Override, and it has to
+cover the entire Mac and all apps.
 
 ## Merging from upstream
 

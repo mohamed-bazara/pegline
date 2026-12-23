@@ -34,19 +34,47 @@ final class Paste {
         }
     }
 
-    static var isAllowed: Bool { AXIsProcessTrusted() }
+    /// Since macOS 27.3 the permission can be given for some apps only, and
+    /// the plain answer is then yes as well. A paste can go to any app, so
+    /// only all of them counts.
+    static var isAllowed: Bool {
+        guard let (target, all) = allApps else { return AXIsProcessTrusted() }
+        return AXIsProcessTrustedWithOptions([target: all] as CFDictionary)
+    }
 
-    /// macOS shows its own prompt, with a button to the right settings.
+    /// Whether macOS has the page that came with 27.3, where apps like this
+    /// one are allowed instead of under Accessibility.
+    static var hasOverridePage: Bool { allApps != nil }
+
+    /// Looked up while running, so the app still builds with an older SDK.
+    private static let allApps: (target: CFString, all: CFString)? = {
+        func constant(_ name: String) -> CFString? {
+            dlsym(UnsafeMutableRawPointer(bitPattern: -2), name) // RTLD_DEFAULT
+                .map { $0.assumingMemoryBound(to: CFString.self).pointee }
+        }
+        guard let target = constant("kAXTrustedCheckOptionTargetBundleIdentifier"),
+              let all = constant("kAXTrustedCheckTargetAllApplications") else { return nil }
+        return (target, all)
+    }()
+
+    /// Asking puts the app on the list in System Settings. The prompt of
+    /// macOS only comes up the first time: once it has been dismissed, asking
+    /// again does nothing at all. So the right page is opened as well.
     static func askPermission() {
         AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        NSWorkspace.shared.open(settingsPage)
     }
+
+    static let settingsPage = URL(string:
+        "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")!
 
     /// A monitor set up without the permission stays deaf after it is given,
     /// so it is set up again then.
     private func listen() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        guard Self.isAllowed else { return }
+        // Allowed for some apps only, it hears what macOS lets it.
+        guard AXIsProcessTrusted() else { return }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.pressed(event) }
         }

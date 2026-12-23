@@ -136,8 +136,11 @@ private struct SettingsView: View {
                         Button(L("Allow…")) { Paste.askPermission() }
                     }
                 } label: {
-                    Text(L("Accessibility"))
+                    Text(Paste.hasOverridePage ? L("System & App Protection Override") : L("Accessibility"))
                     Text(L("Needed so what you paste with ⌘V leaves the line, and so ⌃⌘1 to ⌃⌘9 can paste for you."))
+                    if !allowed, Paste.hasOverridePage {
+                        Text(L("In System Settings, add Tendedero with + and let it control your entire Mac and all apps."))
+                    }
                 }
             }
         }
