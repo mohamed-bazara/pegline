@@ -3,17 +3,11 @@
    swift scripts/check-strings.swift to check. */
 
 /* AppDelegate */
-"Let Tendedero handle your screenshots?" = "Let Tendedero handle your screenshots?";
-"Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits." = "Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits.";
-"Turn on" = "Turn on";
-"Not now" = "Not now";
 "Hide line" = "Hide line";
 "Show line" = "Show line";
 "Take everything down" = "Take everything down";
 "Put back" = "Put back";
 "Screenshots" = "Screenshots";
-"Handle screenshots" = "Handle screenshots";
-"Screenshots hang instantly and skip the Desktop" = "Screenshots hang instantly and skip the Desktop";
 "Copy each screenshot" = "Copy each screenshot";
 "Each new screenshot goes to the clipboard as it hangs" = "Each new screenshot goes to the clipboard as it hangs";
 "Open screenshots folder" = "Open screenshots folder";
@@ -46,8 +40,6 @@
 "When something new hangs" = "When something new hangs";
 "Over full screen apps" = "Over full screen apps";
 "Hang what you copy" = "Hang what you copy";
-"Hang what you copy too?" = "Hang what you copy too?";
-"Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar." = "Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar.";
 "Images" = "Images";
 "Text" = "Text";
 "Links" = "Links";
@@ -94,8 +86,6 @@
 "Save to Desktop (inbox or Desktop only)" = "Save to Desktop (inbox or Desktop only)";
 
 /* Open at login, offered on each install and update */
-"Open Tendedero at login?" = "Open Tendedero at login?";
-"Tendedero does not open when you log in, so after a restart the line is gone until you open it again." = "Tendedero does not open when you log in, so after a restart the line is gone until you open it again.";
 
 /* Copied text */
 "Text you copy hangs on the line too" = "Text you copy hangs on the line too";
@@ -109,12 +99,6 @@
 "Zoom on hover" = "Zoom on hover";
 
 /* Screenshot location */
-"Screenshot location" = "Screenshot location";
-"Choose Folder…" = "Choose Folder…";
-"Tendedero’s hidden folder" = "Tendedero’s hidden folder";
-"Screenshots saved in a folder you choose stay there when you take them off the line." = "Screenshots saved in a folder you choose stay there when you take them off the line.";
-"Could not use the screenshot folder" = "Could not use the screenshot folder";
-"Choose a writable folder and try again." = "Choose a writable folder and try again.";
 
 /* Where the line comes down from */
 "Area" = "Area";
@@ -169,3 +153,18 @@
 
 /* Only on this desktop */
 "Only on this desktop" = "Only on this desktop";
+
+/* SettingsWindow, Pegline's own */
+"About Tendedero" = "About Tendedero";
+"Accessibility" = "Accessibility";
+"Allowed" = "Allowed";
+"Allow…" = "Allow…";
+"Change…" = "Change…";
+"Close Window" = "Close Window";
+"Hang them at once" = "Hang them at once";
+"Needed so what you paste with ⌘V leaves the line, and so ⌃⌘1 to ⌃⌘9 can paste for you." = "Needed so what you paste with ⌘V leaves the line, and so ⌃⌘1 to ⌃⌘9 can paste for you.";
+"Pasting" = "Pasting";
+"Saved in" = "Saved in";
+"Show the icon in the menu bar" = "Show the icon in the menu bar";
+"Turns off the floating thumbnail of macOS while Tendedero runs. It holds each screenshot back for a few seconds." = "Turns off the floating thumbnail of macOS while Tendedero runs. It holds each screenshot back for a few seconds.";
+"Without it, open Tendedero from Finder or Spotlight to get back here." = "Without it, open Tendedero from Finder or Spotlight to get back here.";

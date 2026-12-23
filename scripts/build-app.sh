@@ -79,9 +79,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSDesktopFolderUsageDescription</key>
   <string>Pegline watches the folder where macOS saves your screenshots so it can hang them on the line.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Pegline watches the folder you chose so it can hang new images on the line.</string>
+  <string>Pegline watches the folder where macOS saves your screenshots so it can hang them on the line.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>Pegline watches the folder you chose so it can hang new images on the line.</string>
+  <string>Pegline watches the folder where macOS saves your screenshots so it can hang them on the line.</string>
   <key>NSServices</key>
   <array>
     <dict>
@@ -97,14 +97,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 # Sign with a Developer ID when one is in the keychain (or SIGN_IDENTITY is
-# set), with the hardened runtime and a secure timestamp that notarization
-# requires. Without one, sign ad hoc so the app still runs locally.
-IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application/{print $2; exit}')}"
+# set), or else with an Apple Development certificate: macOS ties permissions
+# such as Accessibility to the certificate, so they outlast a rebuild. Without
+# either, sign ad hoc so the app still runs locally.
+IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+IDENTITY="${SIGN_IDENTITY:-$(awk '/Developer ID Application/{print $2; exit}' <<<"$IDENTITIES")}"
+IDENTITY="${IDENTITY:-$(awk '/Apple Development/{print $2; exit}' <<<"$IDENTITIES")}"
 if [ -n "$IDENTITY" ]; then
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+  # Only notarization needs the timestamp, which Apple's server signs online.
+  STAMP=--timestamp=none
+  if [ -n "${SIGN_IDENTITY:-}" ] || grep -q "$IDENTITY.*Developer ID" <<<"$IDENTITIES"; then STAMP=--timestamp; fi
+  codesign --force --options runtime "$STAMP" --sign "$IDENTITY" "$APP"
   echo "Signed with $IDENTITY"
 else
   codesign --force --deep --sign - "$APP" >/dev/null
-  echo "Signed ad hoc (no Developer ID found)"
+  echo "Signed ad hoc (no certificate found)"
 fi
 echo "Built $APP"

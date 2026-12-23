@@ -4,14 +4,18 @@ import Carbon
 /// Hangs images copied to the clipboard, like a screenshot taken with Control
 /// held or an image copied in Preview. Each one is saved as a PNG in
 /// Tendedero's hidden folder, so on the line it behaves like any screenshot.
-/// Never in a folder you chose for screenshots: what you copy can be private.
+/// Never in the folder for screenshots: what you copy can be private.
 ///
-/// Off until the user turns it on. The pasteboard has no change notification,
+/// Each kind can be turned off. The pasteboard has no change notification,
 /// so its change count is checked twice a second; what was copied is only read
 /// once its types say it is a picture and nothing else.
 @MainActor
 final class ClipboardWatcher {
-    private let onImage: (URL) -> Void
+    /// What was saved, and the clipboard's change count it was copied with.
+    private let onCopy: (URL, Int) -> Void
+    /// Whether this file is the last thing on the line. Copied again, it
+    /// need not hang twice.
+    var isNewest: (URL) -> Bool = { _ in false }
     /// A password a password manager copied, for Passwords.
     var onSecret: ((String) -> Void)?
     /// Passwords already seen since launch, as hashes, never as text. An
@@ -22,7 +26,7 @@ final class ClipboardWatcher {
     private var timer: Timer?
     private var lastCount = NSPasteboard.general.changeCount
     /// The last image saved. Some apps put the same image on the clipboard
-    /// again; it hangs once, unless it has been taken down since.
+    /// again; it hangs once, unless something else has hung since.
     private var last: (png: Data, url: URL)?
 
     private static let enabledKey = "clipboardEnabled"
@@ -36,15 +40,15 @@ final class ClipboardWatcher {
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
-    /// Hang copied text. Off until chosen: nothing you copy is kept on disk
-    /// unless you asked for it.
+    /// Hang copied text. Like images and links, on out of the box, see
+    /// `AppDelegate.registerDefaults`.
     static var textEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: textKey) }
         set { UserDefaults.standard.set(newValue, forKey: textKey) }
     }
 
     /// Hang copied links: a copy that is one web address and nothing else.
-    /// Off until chosen, apart from text.
+    /// Apart from text.
     static var linksEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: linksKey) }
         set { UserDefaults.standard.set(newValue, forKey: linksKey) }
@@ -81,8 +85,8 @@ final class ClipboardWatcher {
     private static let maxBytes = 64 * 1024 * 1024
     nonisolated private static let maxPixels = 80_000_000
 
-    init(onImage: @escaping (URL) -> Void) {
-        self.onImage = onImage
+    init(onCopy: @escaping (URL, Int) -> Void) {
+        self.onCopy = onCopy
     }
 
     func start() {
@@ -92,6 +96,8 @@ final class ClipboardWatcher {
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.check() }
         }
+        // Lets macOS wake up for it together with other work.
+        timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -99,6 +105,18 @@ final class ClipboardWatcher {
     func stop() {
         timer?.invalidate()
         timer = nil
+    }
+
+    /// A picture still being decoded when it was already pasted: it is not
+    /// hung any more, as it would have left the line right away.
+    private var pastedCount: Int?
+
+    /// ⌘V in another app. Something copied a moment ago may not have been
+    /// noticed yet, and has to hang before it can leave.
+    func willPaste() {
+        guard timer != nil else { return }
+        check()
+        pastedCount = lastCount
     }
 
     private func check() {
@@ -114,9 +132,9 @@ final class ClipboardWatcher {
         if Self.textEnabled || Self.linksEnabled, let (text, rtf) = Self.copiedText(pb) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if Note.webAddress(trimmed) != nil {
-                if Self.linksEnabled { save(text: trimmed, rtf: nil, link: true) }
+                if Self.linksEnabled { save(text: trimmed, rtf: nil, link: true, change: count) }
             } else if Self.textEnabled {
-                save(text: text, rtf: rtf, link: false)
+                save(text: text, rtf: rtf, link: false, change: count)
             }
             return
         }
@@ -132,8 +150,8 @@ final class ClipboardWatcher {
                 // Copied over again in the meantime: that copy is the one that
                 // counts. Turned off in the meantime: nothing hangs.
                 guard let png, NSPasteboard.general.changeCount == count,
-                      let self, self.timer != nil else { return }
-                self.save(png)
+                      let self, self.timer != nil, self.pastedCount != count else { return }
+                self.save(png, change: count)
             }
         }
     }
@@ -198,8 +216,8 @@ final class ClipboardWatcher {
     private var lastText: String?
 
     /// Notes and links go to their own folder, apart from the screenshots.
-    private func save(text: String, rtf: Data?, link: Bool) {
-        if let last, FileManager.default.fileExists(atPath: last.url.path), lastText == text { return }
+    private func save(text: String, rtf: Data?, link: Bool, change: Int) {
+        if let last, lastText == text, isNewest(last.url) { return onCopy(last.url, change) }
         let ext = rtf == nil ? "txt" : "rtf"
         let name = link ? "Link" : "Text"
         let fm = FileManager.default
@@ -216,7 +234,7 @@ final class ClipboardWatcher {
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             last = (Data(), url)
             lastText = text
-            onImage(url)
+            onCopy(url, change)
         } catch {
             try? fm.removeItem(at: url)
             log.error("Could not save copied text: \(error.localizedDescription, privacy: .public)")
@@ -232,8 +250,8 @@ final class ClipboardWatcher {
         return type == .png ? data : rep.representation(using: .png, properties: [:])
     }
 
-    private func save(_ png: Data) {
-        if let last, last.png == png, FileManager.default.fileExists(atPath: last.url.path) { return }
+    private func save(_ png: Data, change: Int) {
+        if let last, last.png == png, isNewest(last.url) { return onCopy(last.url, change) }
         let fm = FileManager.default
         var url = Inbox.privateFolder.appendingPathComponent("Clipboard \(Self.stamp()).png")
         var n = 2
@@ -247,7 +265,8 @@ final class ClipboardWatcher {
             // What people copy can be private: only they can read it.
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             last = (png, url)
-            onImage(url)
+            lastText = nil
+            onCopy(url, change)
         } catch {
             try? fm.removeItem(at: url)
             log.error("Could not save a copied image: \(error.localizedDescription, privacy: .public)")

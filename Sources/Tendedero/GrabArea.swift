@@ -5,16 +5,18 @@ import UniformTypeIdentifiers
 /// Bridges each photo to AppKit's drag and drop, so it can be dragged into
 /// any app as a real file. Each destination means one thing:
 ///
-/// - An app gets a copy, and the photo stays on the line.
+/// - An app gets a copy, and the photo leaves the line. Its file stays.
 /// - A folder or the Desktop keeps the file, and the photo leaves the line.
 /// - The Trash discards it.
 /// - Nowhere that accepts it: the photo flies back to the line.
 ///
-/// Click copies, double click opens, press and hold opens Markup, the corner
-/// cross discards.
+/// Click copies, double click takes it down, press and hold opens Markup, the
+/// corner cross discards. A pinned photo stays when it is dropped in an app.
 struct GrabArea: NSViewRepresentable {
     let item: Pegged
     let line: Line
+    /// How much the line shrank its photos to fit them all.
+    var scale: CGFloat = 1
 
     func makeNSView(context: Context) -> GrabView {
         let view = GrabView()
@@ -30,6 +32,7 @@ struct GrabArea: NSViewRepresentable {
         let id = item.id
         let line = line
         let isRecording = item.isRecording
+        view.crossSize = PeggedView.showsCross(at: scale) ? 26 * scale : 0
         view.url = item.url
         view.dragImage = item.thumb
         view.isHeld = item.held
@@ -41,7 +44,7 @@ struct GrabArea: NSViewRepresentable {
         view.onPlainClick = { line.clearSelection() }
         view.onHangBack = { line.onHangBack?(id) }
         view.onClick = { line.copy(id) }
-        view.onDoubleClick = { line.open(id) }
+        view.onDoubleClick = { line.discard(id) }
         view.onDragStart = { line.draggingID = id }
         view.onDragEnd = {
             line.draggingID = nil
@@ -52,8 +55,10 @@ struct GrabArea: NSViewRepresentable {
         // Trash together.
         let inGroup = { line.selectedIDs.contains(id) && line.selectedIDs.count > 1 }
         view.dragGroup = { inGroup() ? line.selectedItems.map { ($0.url, $0.thumb) } : [] }
+        view.dragIDs = { inGroup() ? line.selectedItems.map(\.id) : [id] }
+        view.onDropped = { ids, moved in line.dropped(ids, moved: moved) }
         view.onTrash = {
-            if inGroup() { line.trash(line.selectedItems.map(\.id)) } else { line.trash(id) }
+            line.trash(inGroup() ? line.selectedItems.map(\.id) : [id])
         }
         view.onDiscard = { line.pressCorner(id) }
         view.onLongPress = { line.markup(id) }
@@ -66,10 +71,10 @@ struct GrabArea: NSViewRepresentable {
             view.secret = { line.items.first { $0.id == id }?.secret }
             view.toolTip = nil
             view.onSelect = {}
-            view.onDoubleClick = { line.copy(id) }
             view.onLongPress = {}
             view.onForceClick = {}
             view.dragGroup = { [] }
+            view.dragIDs = { [id] }
             view.onTrash = { line.discard(id) }
             view.menuProvider = {
                 line.clearSelection()
@@ -199,7 +204,6 @@ struct GrabArea: NSViewRepresentable {
 
     /// Open With, as Finder has it: the default app first, then every other
     /// app that opens the file, by name, and Other… for any app at all.
-    /// Double click keeps opening in the default one.
     private func openWithItem(_ url: URL, id: UUID) -> NSMenuItem {
         let item = NSMenuItem(title: L("Open With"), action: nil, keyEquivalent: "")
         let menu = NSMenu()
@@ -283,6 +287,11 @@ final class GrabView: NSView, NSDraggingSource {
     var onDoubleClick: () -> Void = {}
     var onDragStart: () -> Void = {}
     var onDragEnd: () -> Void = {}
+    /// What the drag under way carries, noted as it starts: the selection
+    /// may have changed by the time it is dropped.
+    var dragIDs: () -> [UUID] = { [] }
+    private var draggedIDs: [UUID] = []
+    var onDropped: ([UUID], Bool) -> Void = { _, _ in }
     var onTrash: () -> Void = {}
     var onDiscard: () -> Void = {}
     var onLongPress: () -> Void = {}
@@ -296,7 +305,7 @@ final class GrabView: NSView, NSDraggingSource {
     private var didLongPress = false
     private var pressedCross = false
     /// A click copies only once it is clear it is not the first half of a
-    /// double click, which opens the photo and must leave the clipboard alone.
+    /// double click, which takes it down and must leave the clipboard alone.
     private static var clickTimer: Timer?
 
     /// How long you hold before Markup opens. Long enough not to fire on a
@@ -306,13 +315,14 @@ final class GrabView: NSView, NSDraggingSource {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     /// The discard cross drawn in the top left corner of the card. It is
-    /// handled here because this view sits on top of the SwiftUI card.
-    static let crossHitSize: CGFloat = 26
+    /// handled here because this view sits on top of the SwiftUI card. It
+    /// shrinks with the card, and is 0 on one too small to have a cross.
+    var crossSize: CGFloat = 26
 
     private func isInCross(_ event: NSEvent) -> Bool {
         let p = convert(event.locationInWindow, from: nil)
-        let corner = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - Self.crossHitSize,
-                            width: Self.crossHitSize, height: Self.crossHitSize)
+        let corner = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - crossSize,
+                            width: crossSize, height: crossSize)
         return corner.contains(p)
     }
 
@@ -405,12 +415,13 @@ final class GrabView: NSView, NSDraggingSource {
         // Released where nothing accepts it: it flies back to the line.
         session.animatesToStartingPositionsOnCancelOrFail = true
         GrabView.isDragging = true
+        draggedIDs = dragIDs()
         onDragStart()
     }
 
     /// A password drags as its text, to drop straight into a password field.
     /// The text is handed over only when dropped, and never to Finder or the
-    /// Desktop, which would keep it in a file. It stays on the line after.
+    /// Desktop, which would keep it in a file.
     private func dragSecret(_ text: String, event: NSEvent) {
         let entry = NSPasteboardItem()
         let provider = SecretDragProvider(text)
@@ -424,6 +435,7 @@ final class GrabView: NSView, NSDraggingSource {
         session.animatesToStartingPositionsOnCancelOrFail = true
         objc_setAssociatedObject(session, &SecretDragProvider.key, provider, .OBJC_ASSOCIATION_RETAIN)
         GrabView.isDragging = true
+        draggedIDs = dragIDs()
         onDragStart()
     }
 
@@ -501,6 +513,7 @@ final class GrabView: NSView, NSDraggingSource {
         if draggingSecret {
             draggingSecret = false
             onDragEnd()
+            if !operation.isEmpty { onDropped(draggedIDs, false) }
             return
         }
         // Dropped on the Trash: macOS only tells us, we move the file.
@@ -510,8 +523,11 @@ final class GrabView: NSView, NSDraggingSource {
             return
         }
         onDragEnd()
-        // Finder finishes a move a moment later. Check again then, so a photo
-        // saved into a folder leaves the line.
+        // Nowhere took it: it flew back and stays.
+        guard !operation.isEmpty else { return }
+        onDropped(draggedIDs, operation.contains(.move))
+        // Finder finishes a move a moment later. Check again then, so a
+        // pinned photo saved into a folder leaves the line too.
         if operation.contains(.move) {
             let done = onDragEnd
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { done() }

@@ -53,8 +53,8 @@ final class Zoom {
     }
 
     /// Called many times a second with the card under the pointer, if any,
-    /// and its frame in screen coordinates.
-    func update(_ item: Pegged?, card: CGRect?, on screen: NSScreen?) {
+    /// its frame in screen coordinates and where the line ends.
+    func update(_ item: Pegged?, card: CGRect?, under bottom: CGFloat, on screen: NSScreen?) {
         let now = Date()
         guard let item, let card, let screen else {
             candidate = nil
@@ -66,9 +66,9 @@ final class Zoom {
         }
         lostSince = nil
         if let shown = shownID {
-            // Still the same card: follow it if the line scrolls.
+            // Still the same card: follow it if the line moves.
             if shown == item.id {
-                show(item, card: card, on: screen)
+                show(item, card: card, under: bottom, on: screen)
                 return
             }
             // Another card: close this one and wait again, as for the first.
@@ -78,7 +78,7 @@ final class Zoom {
             candidate = item.id
             candidateSince = now
         } else if now.timeIntervalSince(candidateSince) >= Self.delay {
-            show(item, card: card, on: screen)
+            show(item, card: card, under: bottom, on: screen)
         }
     }
 
@@ -91,10 +91,10 @@ final class Zoom {
         window.orderOut(nil)
     }
 
-    private func show(_ item: Pegged, card: CGRect, on screen: NSScreen) {
+    private func show(_ item: Pegged, card: CGRect, under bottom: CGFloat, on screen: NSScreen) {
         let visible = screen.visibleFrame
         // The free space under the line, the same whichever card it is.
-        let top = screen.frame.maxY - Layout.panelHeight - Self.gap
+        let top = bottom - Self.gap
         let room = CGSize(width: min(Self.maxSize.width, visible.width - 32),
                           height: min(Self.maxSize.height, top - visible.minY - 32))
         guard room.width > 120, room.height > 120 else { return hide() }

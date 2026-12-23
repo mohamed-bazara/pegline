@@ -24,52 +24,61 @@ enum Layout {
     static var photoMaxHeight: CGFloat { (104 * size.scale).rounded() }
     static var cardWidth: CGFloat { (150 * size.scale).rounded() }
     static var spacing: CGFloat { cardWidth + 24 }
-    static var panelHeight: CGFloat { photoMaxHeight + 106 }
     static let ropeTop: CGFloat = 10
     static let pinAbove: CGFloat = 9.5
 
+    /// How the photos share the line. Up to about eight hang at their own
+    /// size. More make room by shrinking, and once they are as small as they
+    /// can get and still be told apart, another line comes in below.
+    struct Fit: Equatable {
+        /// 1 is their own size, from Size in the menu bar.
+        var scale: CGFloat
+        var perRow: Int
+        var rows: Int
+    }
+
+    /// The closest two photos hang, middle to middle: 25 on one line of a
+    /// MacBook's screen, and 100 on four.
+    private static let closest: CGFloat = 51
+    /// From the edge of the screen to the middle of the first photo.
+    private static let margin: CGFloat = 110
+
+    static func fit(count: Int, width: CGFloat) -> Fit {
+        let room = width - 2 * margin
+        guard count > 1, room > 0 else { return Fit(scale: 1, perRow: max(count, 1), rows: 1) }
+        let most = max(2, Int(room / closest) + 1)
+        let rows = (count + most - 1) / most
+        // Never bigger again with more of them: from the second line on they
+        // stay as small as on a full first one.
+        let scale = min(1, room / (CGFloat((rows > 1 ? most : count) - 1) * spacing))
+        return Fit(scale: scale, perRow: (count + rows - 1) / rows, rows: rows)
+    }
+
+    /// From one line to the next below it.
+    static func rowHeight(_ scale: CGFloat) -> CGFloat { (photoMaxHeight + 44) * scale + 8 }
+
+    static func panelHeight(_ fit: Fit) -> CGFloat {
+        photoMaxHeight + 106 + CGFloat(fit.rows - 1) * rowHeight(fit.scale)
+    }
+
+    /// Where the photo with this index is clipped to its line, from the top
+    /// left. They hang evenly spaced and centred, the oldest at the top left
+    /// and the newest last.
+    static func place(index: Int, count: Int, width: CGFloat, fit: Fit) -> CGPoint {
+        let row = index / fit.perRow
+        let inRow = min(fit.perRow, count - row * fit.perRow)
+        let step = spacing * fit.scale
+        let x = width / 2 + (CGFloat(index - row * fit.perRow) - CGFloat(inRow - 1) / 2) * step
+        return CGPoint(x: x, y: ropeY(x: x, width: width) + CGFloat(row) * rowHeight(fit.scale))
+    }
+
     /// The rope hangs as a parabola from edge to edge of the screen.
     static func sag(width: CGFloat) -> CGFloat { min(30, width * 0.018) }
-
-    static func anchorsPinned(_ pinned: Int, visible: Int) -> Bool {
-        pinned > 0 && pinned < visible - 1
-    }
-
-    /// On a line that scrolls with pinned photos anchored, where the photos
-    /// scrolling behind them should have faded out. Nil otherwise.
-    static func pinnedEdge(count: Int, width: CGFloat, visible: Int, pinned: Int) -> CGFloat? {
-        guard Line.keepOnLine != nil, count > visible, anchorsPinned(pinned, visible: visible) else { return nil }
-        let newest = width / 2 + CGFloat(visible - 1) * spacing / 2
-        return newest - CGFloat(visible - pinned) * spacing
-    }
 
     static func ropeY(x: CGFloat, width: CGFloat) -> CGFloat {
         guard width > 0 else { return ropeTop }
         let f = x / width
         return ropeTop + 4 * sag(width: width) * f * (1 - f)
-    }
-
-    /// Photos hang `spacing` apart, centred. When there are more than the
-    /// `visible` that fit: with Keep on line set, they keep their spacing,
-    /// the newest stays where the last one would hang on a full line, and
-    /// `scroll` brings older ones in from the left. Otherwise (a line hung
-    /// on a wider screen) they move closer together so none is past the edge.
-    ///
-    /// The first `pinned` photos are the pinned ones. On a line that
-    /// scrolls they stay put at its left end, and the rest scroll behind
-    /// them, unless they would leave almost no room for the rest.
-    static func x(index: Int, count: Int, width: CGFloat, visible: Int, scroll: CGFloat,
-                  pinned: Int = 0) -> CGFloat {
-        if Line.keepOnLine != nil && count > visible {
-            let newest = width / 2 + CGFloat(visible - 1) * spacing / 2
-            if anchorsPinned(pinned, visible: visible), index < pinned {
-                return newest - CGFloat(visible - 1 - index) * spacing
-            }
-            return newest - CGFloat(count - 1 - index) * spacing + scroll
-        }
-        let gaps = CGFloat(max(count - 1, 0))
-        let step = gaps > 0 ? min(spacing, max(0, width - 200) / gaps) : spacing
-        return width / 2 - gaps * step / 2 + CGFloat(index) * step
     }
 }
 
@@ -77,16 +86,21 @@ struct LineView: View {
     @ObservedObject var line: Line
 
     /// While searching, only what matches hangs, from the left as on any
-    /// line: no knot, no pinned end, no scroll.
+    /// line: no knot, no pinned end.
     private var shown: [Pegged] { line.shown }
-    private var pinned: Int { line.isSearching ? 0 : line.pinnedLead }
-    private var scroll: CGFloat { line.isSearching ? 0 : line.scroll }
 
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
+            let shown = shown
+            let fit = Layout.fit(count: shown.count, width: width)
+            let height = Layout.panelHeight(fit)
             ZStack(alignment: .topLeading) {
-                Rope(width: width)
+                ForEach(0..<fit.rows, id: \.self) { row in
+                    Rope(width: width)
+                        .offset(y: CGFloat(row) * Layout.rowHeight(fit.scale))
+                        .transition(.opacity)
+                }
 
                 if line.items.isEmpty {
                     Hint()
@@ -94,44 +108,23 @@ struct LineView: View {
                         .transition(.opacity)
                 }
 
-                if !line.isSearching, let x = knotX(width: width) {
+                if !line.isSearching, let knot = knot(width: width, fit: fit) {
                     Knot()
-                        .position(x: x, y: Layout.ropeY(x: x, width: width) + 0.5)
+                        .scaleEffect(max(0.6, fit.scale))
+                        .position(x: knot.x, y: knot.y + 0.5)
                         .transition(.opacity)
                 }
 
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
-                    let x = Layout.x(index: index, count: shown.count, width: width,
-                                     visible: line.visibleCount, scroll: scroll, pinned: pinned)
-                    // On a line that scrolls, a photo reaching the edge of the
-                    // screen, or the knot it slips behind, dims and stops taking
-                    // clicks as soon as it starts to.
-                    let bounds = index >= pinned ? scrollBounds(width: width) : nil
-                    let cardLeft = x - Layout.cardWidth / 2, cardRight = x + Layout.cardWidth / 2
-                    let out = bounds.map { cardLeft < $0.lowerBound || cardRight > $0.upperBound } == true
-                    // On the left it fades gradually: whole in the first place,
-                    // gone once halfway behind the limit.
-                    let fadeIn = bounds.map { bounds -> CGFloat in
-                        let gone = bounds.lowerBound - Layout.cardWidth / 2
-                        let rest = firstLooseX(width: width) - Layout.cardWidth / 2
-                        return min(1, max(0, (cardLeft - gone) / max(1, rest - gone)))
-                    } ?? 1
-                    let ropeY = Layout.ropeY(x: x, width: width)
-                    PeggedView(item: item, line: line)
-                        .frame(width: Layout.cardWidth, height: Layout.panelHeight - ropeY, alignment: .top)
-                        // Photos scrolled towards an edge fade out before they reach it.
-                        .opacity(min(1, max(0, min(x, width - x) / 90)) * fadeIn
-                                 * (bounds.map { cardRight > $0.upperBound } == true ? 0.35 : 1))
-                        .animation(.easeOut(duration: 0.2), value: out)
-                        .allowsHitTesting(!out)
-                        .transformPreference(HitRectsKey.self) { rects in
-                            if out { rects[item.id] = nil }
-                        }
-                        .zIndex(index < pinned ? 1 : 0)
+                    let place = Layout.place(index: index, count: shown.count, width: width, fit: fit)
+                    PeggedView(item: item, line: line, scale: fit.scale)
+                        .frame(width: Layout.cardWidth * fit.scale, height: height - place.y, alignment: .top)
+                        // One that grows under the pointer covers its neighbours.
+                        .zIndex(line.hoveredID == item.id || line.keyboardID == item.id ? 1 : 0)
                         // Left out of a search, a photo rises out of sight
                         // instead of falling: it is still on the line.
                         .transition(.opacity.combined(with: .offset(y: -40)))
-                        .position(x: x, y: ropeY - Layout.pinAbove + (Layout.panelHeight - ropeY) / 2)
+                        .position(x: place.x, y: place.y - Layout.pinAbove * fit.scale + (height - place.y) / 2)
                 }
             }
             .animation(.spring(response: 0.55, dampingFraction: 0.78), value: shown.map(\.id))
@@ -139,7 +132,7 @@ struct LineView: View {
             .animation(.spring(response: 0.55, dampingFraction: 0.78), value: line.items.map(\.kept))
             // Tucked away, the whole line waits above the top edge and slides
             // out from under the menu bar, the way an auto-hiding Dock does.
-            .offset(y: line.revealed ? 0 : -(Layout.panelHeight + 12))
+            .offset(y: line.revealed ? 0 : -(height + 12))
             .animation(line.revealed ? .spring(response: 0.42, dampingFraction: 0.82)
                                      : .easeIn(duration: 0.22), value: line.revealed)
         }
@@ -148,42 +141,14 @@ struct LineView: View {
         }
     }
 
-    /// Where the first photo past the pinned ones hangs at rest on a
-    /// scrolling line: the first place, or the one just past the knot.
-    private func firstLooseX(width: CGFloat) -> CGFloat {
-        let newest = width / 2 + CGFloat(line.visibleCount - 1) * Layout.spacing / 2
-        let first = newest - CGFloat(line.visibleCount - 1) * Layout.spacing
-        let lead = Layout.anchorsPinned(pinned, visible: line.visibleCount) ? pinned : 0
-        return first + CGFloat(lead) * Layout.spacing
-    }
-
-    /// Where a photo on a scrolling line stops being whole in view: the
-    /// knot when pinned photos stay put, or else the left edge of the screen,
-    /// and the right edge. Nil on a line that does not scroll.
-    private func scrollBounds(width: CGFloat) -> ClosedRange<CGFloat>? {
-        guard Line.keepOnLine != nil, shown.count > line.visibleCount else { return nil }
-        let pinnedStay = Layout.pinnedEdge(count: shown.count, width: width,
-                                           visible: line.visibleCount, pinned: pinned) != nil
-        let start = pinnedStay ? knotX(width: width) ?? 0 : 0
-        // Reattaching to a Space window briefly gives the view zero width.
-        // Collapse the visible range while the knot is past the right edge.
-        return min(start, width)...width
-    }
-
-    /// Halfway between the last pinned photo and the next one, or half a
-    /// step past it when nothing hangs loose. The empty place a pinned photo
-    /// leaves still counts, so the knot stays put until the gaps close.
-    private func knotX(width: CGFloat) -> CGFloat? {
+    /// Half a step past the last pinned photo. The empty place a pinned
+    /// photo leaves still counts, so the knot stays put until the gaps close.
+    private func knot(width: CGFloat, fit: Layout.Fit) -> CGPoint? {
         guard let last = line.items.lastIndex(where: \.kept) else { return nil }
-        let x = { (i: Int) in Layout.x(index: i, count: line.items.count, width: width,
-                                       visible: line.visibleCount, scroll: line.scroll, pinned: line.pinnedLead) }
-        // On a line that scrolls, the pinned photos stay put, and the knot with them.
-        if Layout.pinnedEdge(count: line.items.count, width: width,
-                             visible: line.visibleCount, pinned: line.pinnedLead) != nil {
-            return x(last) + Layout.spacing / 2
-        }
-        let next = last + 1 < line.items.count ? x(last + 1) : x(last) + Layout.spacing
-        return (x(last) + next) / 2
+        let place = Layout.place(index: last, count: line.items.count, width: width, fit: fit)
+        let row = last / fit.perRow
+        let x = place.x + Layout.spacing * fit.scale / 2
+        return CGPoint(x: x, y: Layout.ropeY(x: x, width: width) + CGFloat(row) * Layout.rowHeight(fit.scale))
     }
 }
 

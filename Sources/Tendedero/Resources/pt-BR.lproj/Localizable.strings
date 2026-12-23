@@ -1,17 +1,11 @@
 /* Brazilian Portuguese. */
 
 /* AppDelegate */
-"Let Tendedero handle your screenshots?" = "Deixar o Tendedero cuidar das suas capturas de tela?";
-"Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits." = "As capturas vão para o varal no instante em que você as faz, sem a miniatura flutuante, e não se acumulam mais na sua Mesa. Arraste uma para uma pasta para guardá-la, ou descarte-a no X. Você pode desativar isso na barra de menus, e seus ajustes voltam quando o Tendedero é encerrado.";
-"Turn on" = "Ativar";
-"Not now" = "Agora não";
 "Hide line" = "Ocultar varal";
 "Show line" = "Mostrar varal";
 "Take everything down" = "Recolher tudo";
 "Put back" = "Pendurar de volta";
 "Screenshots" = "Capturas de tela";
-"Handle screenshots" = "Cuidar das capturas de tela";
-"Screenshots hang instantly and skip the Desktop" = "As capturas vão direto para o varal, sem passar pela Mesa";
 "Copy each screenshot" = "Copiar cada captura";
 "Each new screenshot goes to the clipboard as it hangs" = "Cada nova captura é copiada para a área de transferência ao ir para o varal";
 "Open screenshots folder" = "Abrir pasta de capturas";
@@ -44,8 +38,6 @@
 "When something new hangs" = "Quando algo novo vai para o varal";
 "Over full screen apps" = "Sobre apps em tela cheia";
 "Hang what you copy" = "Pendurar o que você copia";
-"Hang what you copy too?" = "Pendurar também o que você copia?";
-"Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar." = "As imagens, o texto e os links que você copia também podem ir para o varal: o texto como uma nota, um link com o seu site. Eles ficam neste Mac, e nada de um campo de senha é guardado. Mude quando quiser em Pendurar o que você copia, na barra de menus.";
 "Images" = "Imagens";
 "Text" = "Texto";
 "Links" = "Links";
@@ -92,8 +84,6 @@
 "Save to Desktop (inbox or Desktop only)" = "Salvar na Mesa (somente pasta do Tendedero ou Mesa)";
 
 /* Open at login, offered on each install and update */
-"Open Tendedero at login?" = "Abrir o Tendedero ao iniciar sessão?";
-"Tendedero does not open when you log in, so after a restart the line is gone until you open it again." = "O Tendedero não abre quando você inicia a sessão, então depois de reiniciar o varal some até você abri-lo de novo.";
 
 /* Copied text */
 "Text you copy hangs on the line too" = "O texto que você copia também vai para o varal";
@@ -107,12 +97,6 @@
 "Zoom on hover" = "Ampliar ao passar o ponteiro";
 
 /* Screenshot location */
-"Screenshot location" = "Local das capturas";
-"Choose Folder…" = "Escolher Pasta…";
-"Tendedero’s hidden folder" = "Pasta oculta do Tendedero";
-"Screenshots saved in a folder you choose stay there when you take them off the line." = "As capturas salvas em uma pasta escolhida por você continuam lá quando você as tira do varal.";
-"Could not use the screenshot folder" = "Não foi possível usar a pasta de capturas";
-"Choose a writable folder and try again." = "Escolha uma pasta com permissão de escrita e tente de novo.";
 
 /* Where the line comes down from */
 "Area" = "Área";

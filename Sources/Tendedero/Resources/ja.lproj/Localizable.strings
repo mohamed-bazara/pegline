@@ -1,17 +1,11 @@
 /* Japanese. */
 
 /* AppDelegate */
-"Let Tendedero handle your screenshots?" = "スクリーンショットをTendederoに任せますか？";
-"Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits." = "スクリーンショットは撮った瞬間にロープに吊るされ、フローティングサムネールは表示されず、デスクトップにたまることもありません。残したいものはフォルダにドラッグし、いらないものは×で破棄します。この機能はメニューバーからオフにでき、Tendederoを終了すると設定は元に戻ります。";
-"Turn on" = "オンにする";
-"Not now" = "今はしない";
 "Hide line" = "ロープを非表示";
 "Show line" = "ロープを表示";
 "Take everything down" = "すべて外す";
 "Put back" = "掛け直す";
 "Screenshots" = "スクリーンショット";
-"Handle screenshots" = "スクリーンショットを任せる";
-"Screenshots hang instantly and skip the Desktop" = "撮った瞬間に吊るされ、デスクトップを経由しません";
 "Copy each screenshot" = "スクリーンショットを毎回コピー";
 "Each new screenshot goes to the clipboard as it hangs" = "新しいスクリーンショットは吊るされると同時にクリップボードにコピーされます";
 "Open screenshots folder" = "スクリーンショットのフォルダを開く";
@@ -44,8 +38,6 @@
 "When something new hangs" = "新しいものが吊るされたとき";
 "Over full screen apps" = "フルスクリーンのアプリの上にも";
 "Hang what you copy" = "コピーしたものを吊るす";
-"Hang what you copy too?" = "コピーしたものも吊るしますか？";
-"Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar." = "コピーした画像、テキスト、リンクもロープに吊るせます。テキストはメモとして、リンクはサイト名付きで。どれもこのMacの中だけに保存され、パスワード欄の内容が残ることはありません。メニューバーの「コピーしたものを吊るす」でいつでも変更できます。";
 "Images" = "画像";
 "Text" = "テキスト";
 "Links" = "リンク";
@@ -92,8 +84,6 @@
 "Save to Desktop (inbox or Desktop only)" = "デスクトップに保存（Tendederoフォルダまたはデスクトップのみ）";
 
 /* Open at login, offered on each install and update */
-"Open Tendedero at login?" = "ログイン時にTendederoを開きますか？";
-"Tendedero does not open when you log in, so after a restart the line is gone until you open it again." = "Tendederoはログイン時に開かないため、再起動するともう一度開くまでロープは表示されません。";
 
 /* Copied text */
 "Text you copy hangs on the line too" = "コピーしたテキストもロープに吊るされます";
@@ -107,12 +97,6 @@
 "Zoom on hover" = "ポインタを重ねて拡大";
 
 /* Screenshot location */
-"Screenshot location" = "スクリーンショットの保存先";
-"Choose Folder…" = "フォルダを選択…";
-"Tendedero’s hidden folder" = "Tendederoの隠しフォルダ";
-"Screenshots saved in a folder you choose stay there when you take them off the line." = "選んだフォルダに保存したスクリーンショットは、ロープから外してもそこに残ります。";
-"Could not use the screenshot folder" = "スクリーンショットのフォルダを使用できませんでした";
-"Choose a writable folder and try again." = "書き込み可能なフォルダを選んで、もう一度お試しください。";
 
 /* Where the line comes down from */
 "Area" = "領域";

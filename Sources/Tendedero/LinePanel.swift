@@ -21,17 +21,6 @@ final class LinePanel: NSPanel {
         contentView = content
     }
 
-    /// Two-finger swipes and the scroll wheel, for moving along a long line.
-    var onScroll: ((NSEvent) -> Void)?
-
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .scrollWheel, let onScroll {
-            onScroll(event)
-        } else {
-            super.sendEvent(event)
-        }
-    }
-
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
@@ -43,10 +32,11 @@ final class LinePanel: NSPanel {
             ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    func placeOnScreen(_ screen: NSScreen? = nil) {
+    /// As tall as `count` photos need on that screen.
+    func placeOnScreen(_ screen: NSScreen? = nil, for count: Int) {
         guard let visible = (screen ?? LinePanel.screenUnderPointer())?.visibleFrame else { return }
-        let target = NSRect(x: visible.minX, y: visible.maxY - Layout.panelHeight,
-                            width: visible.width, height: Layout.panelHeight)
+        let height = Layout.panelHeight(Layout.fit(count: count, width: visible.width))
+        let target = NSRect(x: visible.minX, y: visible.maxY - height, width: visible.width, height: height)
         if frame != target { setFrame(target, display: true) }
     }
 }

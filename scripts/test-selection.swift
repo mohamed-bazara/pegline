@@ -10,10 +10,6 @@ enum Inbox {
     static func isTemporaryFile(_ url: URL) -> Bool {
         url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/")
     }
-    static var customFolder: URL?
-    static func isInCustomFolder(_ url: URL) -> Bool {
-        customFolder.map { url.deletingLastPathComponent().standardizedFileURL.path == $0.standardizedFileURL.path } ?? false
-    }
 }
 
 struct CheckFailed: Error { let message: String }
@@ -56,7 +52,6 @@ struct CheckFailed: Error { let message: String }
         try! FileManager.default.createDirectory(at: desktop, withIntermediateDirectories: true)
         let line = Line(pasteboard: pasteboard, desktop: desktop)
         line.maxItems = 100
-        line.visibleCount = 8
         line.revealed = true
         return line
     }
@@ -378,30 +373,22 @@ struct CheckFailed: Error { let message: String }
         try check(!overflow.items.contains { $0.id == firstID && !$0.falling } && FileManager.default.fileExists(atPath: first.path),
                   "A full line keeps the file of the screenshot it lets go")
 
-        // In the folder you chose for screenshots, your hand sends a new
-        // screenshot to the Trash; the line by itself never does.
-        let chosen = root.appendingPathComponent("chosen", isDirectory: true)
-        Inbox.customFolder = chosen
-        defer { Inbox.customFolder = nil }
+        // A screenshot stays in the folder macOS saved it to, whichever way
+        // it leaves the line.
+        let downloads = root.appendingPathComponent("downloads", isDirectory: true)
         let mine = self.line()
         mine.maxItems = 2
-        let c1 = try png("Chosen 1.png", in: chosen), c2 = try png("Chosen 2.png", in: chosen)
-        let c3 = try png("Chosen 3.png", in: chosen), old = try png("Chosen old.png", in: chosen)
+        let c1 = try png("Shot 1.png", in: downloads), c2 = try png("Shot 2.png", in: downloads)
+        let c3 = try png("Shot 3.png", in: downloads)
         let c1ID = mine.hang(c1, quietly: true)!, c2ID = mine.hang(c2, quietly: true)!
-        try check(mine.corner(of: c1ID) == .trash, "A screenshot in the chosen folder shows the cross that trashes")
+        try check(mine.corner(of: c1ID) == .hide, "The cross only takes a screenshot off the line")
         mine.discard(c2ID)
-        try check(!FileManager.default.fileExists(atPath: c2.path), "The cross sends a screenshot in the chosen folder to the Trash")
+        try check(mine.liveCount == 1 && FileManager.default.fileExists(atPath: c2.path), "Taking a screenshot down leaves its file")
         mine.putBack()
-        try check(FileManager.default.fileExists(atPath: c2.path), "Put back returns it to the chosen folder")
+        try check(mine.liveCount == 2, "Put back hangs it again")
         _ = mine.hang(c3, quietly: true)
         try check(!mine.items.contains { $0.id == c1ID && !$0.falling } && FileManager.default.fileExists(atPath: c1.path),
-                  "A full line keeps the file of a screenshot in the chosen folder")
-        let oldLine = self.line()
-        let oldID = oldLine.hang(old, quietly: true, byHand: true)!
-        try check(oldLine.corner(of: oldID) == .hide, "A file hung by hand from the chosen folder is only taken off the line")
-        let outside = self.line()
-        let outsideID = outside.hang(try png("Elsewhere.png"), quietly: true)!
-        try check(outside.corner(of: outsideID) == .hide, "A file outside every screenshot folder is only taken off the line")
+                  "A full line keeps the file of a screenshot it lets go")
 
         // A copied image is private: off a full line, it goes to the Trash.
         let copies = self.line()
@@ -422,6 +409,9 @@ struct CheckFailed: Error { let message: String }
         try check(pinnedFull.hangKept(try png("Hung by hand.png")) && pinnedFull.items.filter { !$0.falling && $0.byHand }.count == 1,
                   "Hang on Tendedero pins a photo even on a full line")
         try checkKeyboard()
+        try checkHandingOver()
+        try checkFit()
+        try checkPasteKeys()
         try checkHEICCopies()
         try checkDesktopCopies()
         try checkEditedElsewhere()
@@ -681,13 +671,7 @@ struct CheckFailed: Error { let message: String }
         line.moveHighlight(by: -1)
         try check(line.highlighted == ids[11], "The first arrow lands on the newest photo")
         for _ in 0..<9 { line.moveHighlight(by: -1) }
-        try check(line.highlighted == order[2] && line.scroll > 0, "The arrows reach older photos and scroll them into view")
-        let width: CGFloat = 1600, visible = line.visibleCount
-        let newest = width / 2 + CGFloat(visible - 1) * Layout.spacing / 2
-        let firstLoose = newest - CGFloat(visible - 1 - line.pinnedLead) * Layout.spacing
-        let x = Layout.x(index: 2, count: line.shown.count, width: width, visible: visible,
-                         scroll: line.scroll, pinned: line.pinnedLead)
-        try check(abs(x - firstLoose) < 0.5, "Scrolling stops once the highlighted photo hangs whole past the pinned ones")
+        try check(line.highlighted == order[2], "The arrows reach older photos")
         line.moveHighlight(by: -1)
         line.moveHighlight(by: -1)
         try check(line.highlighted == order[0], "The arrows stop at the first pinned photo")
@@ -700,6 +684,148 @@ struct CheckFailed: Error { let message: String }
         Line.keepOnLine = nil
     }
 
+    /// What is pasted or dropped somewhere leaves the line; its file stays.
+    func checkHandingOver() throws {
+        let fm = FileManager.default
+        func live(_ line: Line) -> [URL] { line.items.filter { !$0.falling }.map(\.url) }
+        let a = try png("Paste A.png"), b = try png("Paste B.png"), c = try png("Paste C.png")
+
+        let line = self.line()
+        _ = line.hang(a, quietly: true)
+        _ = line.hang(b, quietly: true)
+        let cID = line.hang(c, quietly: true)!
+        line.copy(cID)
+        line.pasted()
+        try check(live(line) == [a, b] && fm.fileExists(atPath: c.path), "Pasting takes the photo down and leaves its file")
+        try check(copiedURLs == [c], "It stays on the clipboard, to paste again")
+        line.pasted()
+        try check(live(line) == [a, b], "Pasting it a second time takes nothing else down")
+        line.putBack()
+        try check(live(line) == [a, b, c], "Put back hangs a pasted photo again")
+
+        pasteboard.clearContents()
+        pasteboard.setString("from another app", forType: .string)
+        line.pasted()
+        try check(live(line) == [a, b, c], "Pasting something that does not hang leaves the line alone")
+        line.cameFromClipboard(b, change: pasteboard.changeCount)
+        line.pasted()
+        try check(live(line) == [a, c] && pasteboard.string(forType: .string) == "from another app",
+                  "Pasting what was copied elsewhere takes it down and leaves the clipboard as it was")
+        line.putBack()
+
+        let again = line.items.first { $0.url == c && !$0.falling }!.id
+        line.copy(again)
+        line.discard(again)
+        try check(copiedURLs == [b], "Taking down what would be pasted moves on to the newest left")
+        pasteboard.clearContents()
+        pasteboard.setString("untouched", forType: .string)
+        line.discard(line.items.first { $0.url == b && !$0.falling }!.id)
+        try check(pasteboard.string(forType: .string) == "untouched", "Taking down anything else leaves the clipboard alone")
+
+        // Copied in Finder, or put back by an app that typed through the clipboard.
+        let known = self.line()
+        _ = known.hang(a, quietly: true)
+        _ = known.hang(b, quietly: true)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([a as NSURL])
+        known.pasted()
+        try check(live(known) == [b], "Pasting a file that hangs takes it down, wherever it was copied")
+        known.putBack()
+        let bID = known.items.first { $0.url == b }!.id
+        known.copy(bID)
+        known.trash([bID])
+        try check(copiedURLs == [a], "After the Trash too, the newest one left is what pastes")
+        known.putBack()
+
+        let pinned = self.line()
+        let pinnedID = pinned.hang(a, quietly: true)!
+        pinned.pin(pinnedID, quietly: true)
+        pinned.copy(pinnedID)
+        pinned.pasted()
+        pinned.dropped([pinnedID], moved: false)
+        try check(live(pinned) == [a], "A pinned photo stays after pasting and dropping it")
+
+        // Drags, as AppKit ends them.
+        let drag = self.line()
+        let one = drag.hang(a, quietly: true)!, two = drag.hang(b, quietly: true)!
+        _ = drag.hang(c, quietly: true)
+        show(drag)
+        var dropped: [([UUID], Bool)] = []
+        let view = try grab(a)
+        let real = view.onDropped
+        view.onDropped = { dropped.append(($0, $1)); real($0, $1) }
+        try check(view.dragIDs() == [one], "A photo on its own drags alone")
+        drag.toggleSelection(one); drag.toggleSelection(two)
+        pump()
+        try check(try grab(a).dragIDs() == [one, two], "Selected photos drag together")
+        drag.dropped([one, two], moved: false)
+        try check(live(drag) == [c] && fm.fileExists(atPath: a.path) && fm.fileExists(atPath: b.path),
+                  "Dropped in an app, they leave the line and their files stay")
+        drag.putBack()
+        try check(live(drag) == [a, b, c], "Put back hangs a dropped group again in its order")
+
+        // Double click takes a photo down.
+        show(drag)
+        click(try grab(b), count: 2)
+        pump()
+        try check(live(drag) == [a, c] && fm.fileExists(atPath: b.path), "A double click takes a photo down and leaves its file")
+
+        // A copied image waits a day after pasting, then goes to the Trash.
+        let own = self.line()
+        let copied = try png("Clipboard 2026-12-23 at 00.00.00.png", in: Inbox.folder)
+        own.copy(own.hang(copied, quietly: true)!)
+        own.pasted()
+        own.trashRetired(now: Date().addingTimeInterval(25 * 60 * 60))
+        try check(own.liveCount == 0 && fm.fileExists(atPath: copied.path), "A pasted copy keeps its file while it is on the clipboard")
+        pasteboard.clearContents()
+        own.trashRetired(now: Date().addingTimeInterval(23 * 60 * 60))
+        try check(fm.fileExists(atPath: copied.path), "and for a day after")
+        own.trashRetired(now: Date().addingTimeInterval(25 * 60 * 60))
+        try check(!fm.fileExists(atPath: copied.path), "Then it goes to the Trash")
+    }
+
+    /// From one photo to a hundred: all in view, never bigger with more of
+    /// them, and none over another.
+    func checkFit() throws {
+        for width: CGFloat in [1280, 1470, 1920, 2560] {
+            var before = Layout.fit(count: 1, width: width)
+            var good = true
+            for count in 1...100 {
+                let fit = Layout.fit(count: count, width: width)
+                good = good && fit.scale <= before.scale && fit.rows >= before.rows
+                before = fit
+                let places = (0..<count).map { Layout.place(index: $0, count: count, width: width, fit: fit) }
+                let half = Layout.cardWidth * fit.scale / 2
+                good = good && places.allSatisfy { $0.x - half > 0 && $0.x + half < width && $0.y < Layout.panelHeight(fit) }
+                for (left, right) in zip(places, places.dropFirst()) {
+                    good = good && (right.x - left.x > 2 * half || right.y - left.y > (Layout.photoMaxHeight + 14) * fit.scale - 20)
+                }
+            }
+            try check(good, "Every count up to 100 fits a screen \(Int(width)) points wide")
+        }
+        let laptop = [8, 9, 25, 26, 100].map { Layout.fit(count: $0, width: 1470) }
+        try check(laptop.map(\.rows) == [1, 1, 1, 2, 4] && laptop[0].scale == 1 && laptop[1].scale < 1,
+                  "On a MacBook eight hang at full size, 25 on one line and 100 on four")
+
+        let line = line()
+        let photo = try png("Crowd.png")
+        for i in 0..<100 {
+            let copy = root.appendingPathComponent("Crowd \(i).png")
+            try FileManager.default.copyItem(at: photo, to: copy)
+            _ = line.hang(copy, quietly: true)
+        }
+        show(line)
+        try check(line.hitRects.count == 100, "A hundred photos can all be reached with the pointer")
+    }
+
+    func checkPasteKeys() throws {
+        try check(Paste.kind(of: .command, key: "v") == .paste && Paste.kind(of: [.command, .shift, .option], key: "V") == .paste,
+                  "Command and V is a paste, with or without style")
+        try check(Paste.kind(of: .control, key: "v") == .terminal && Paste.kind(of: [], key: "v") == nil
+                  && Paste.kind(of: .command, key: "c") == nil && Paste.kind(of: [.command, .control], key: "v") == nil,
+                  "Typing a V, copying and other shortcuts are not")
+    }
+
     /// A replacement Space window attaches the hosting view before restoring
     /// its width. A pinned knot may then sit beyond the temporary right edge.
     func checkWindowReattachment() throws {
@@ -710,8 +836,6 @@ struct CheckFailed: Error { let message: String }
             if i < 6 { line.pin(id, quietly: true) }
         }
         show(line)
-        // Only cards on screen take clicks; those scrolled out of view have no
-        // hit region, before or after.
         let onScreen = line.hitRects.count
         let content = window.contentView!
         window.contentView = NSView()
@@ -720,9 +844,9 @@ struct CheckFailed: Error { let message: String }
         replacement.orderFrontRegardless()
         pump(0.3)
         try check(line.items.count == 9 && line.pinnedLead == 6,
-                  "Reattaching a scrolling line preserves all photos and pins without crashing")
-        try check(onScreen > 0 && onScreen < 9 && line.hitRects.count == onScreen,
-                  "Cards on screen regain hit regions after the window width is restored")
+                  "Reattaching a crowded line preserves all photos and pins without crashing")
+        try check(onScreen == 9 && line.hitRects.count == 9,
+                  "All cards fit, and regain hit regions after the window width is restored")
         replacement.orderOut(nil)
     }
 
