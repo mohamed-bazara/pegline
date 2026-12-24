@@ -770,6 +770,27 @@ struct CheckFailed: Error { let message: String }
         pump()
         try check(live(drag) == [a, c] && fm.fileExists(atPath: b.path), "A double click takes a photo down and leaves its file")
 
+        // Pulled off by hand it leaves without a fall; taken down it falls.
+        let pull = self.line()
+        let first = pull.hang(a, quietly: true)!, second = pull.hang(b, quietly: true)!, third = pull.hang(c, quietly: true)!
+        pull.revealed = true
+        show(pull)
+        var fell: [UUID] = []
+        pull.onFall = { fell.append($0.id) }
+        let pulled = try grab(a)
+        pulled.onDragStart()
+        pulled.onDragEnd()
+        pulled.onDropped([first], false)
+        pulled.onDragDone()
+        pump(0.3)
+        try check(fell.isEmpty && pull.items.map(\.id) == [second, third], "Dragged off, a photo leaves without a fall and the rest close up")
+        let returned = try grab(b)
+        returned.onDragStart()
+        returned.onDragEnd()
+        returned.onDragDone()
+        pull.discard(second)
+        try check(fell == [second], "Taken down after a drag that came back, it falls as ever")
+
         // A copied image waits a day after pasting, then goes to the Trash.
         let own = self.line()
         let copied = try png("Clipboard 2026-12-23 at 00.00.00.png", in: Inbox.folder)

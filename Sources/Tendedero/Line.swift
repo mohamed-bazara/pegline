@@ -258,6 +258,10 @@ final class Line: ObservableObject {
     /// over the whole screen.
     var onFall: ((Pegged) -> Void)?
 
+    /// What is being dragged off the line, until the drop is dealt with. You
+    /// have already pulled it down yourself, so it leaves without a fall.
+    var pulledIDs: Set<UUID> = []
+
     /// Hold, from a photo's menu: the app takes it off the line.
     var onHold: ((UUID) -> Void)?
     /// A click on a held photo's faded trace: it comes back.
@@ -266,14 +270,21 @@ final class Line: ObservableObject {
     func drop(_ id: UUID, quietly: Bool = false) {
         guard let i = items.firstIndex(where: { $0.id == id }), !items[i].falling else { return }
         selectedIDs.remove(id)
-        onFall?(items[i])
+        let pulled = pulledIDs.contains(id)
+        if !pulled { onFall?(items[i]) }
         items[i].falling = true
         hitRects[id] = nil
         save()
         if !quietly { play("Pop", volume: 0.25) }
         lastFall = Date()
         // Out of sight there is no fall to watch and no gap to keep.
-        if !revealed { sweepFallen() }
+        if !revealed {
+            sweepFallen()
+        } else if pulled {
+            // The rest close up at once. The card is hidden first, or it
+            // would be seen fading out.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.sweepFallen() }
+        }
     }
 
     /// When the last photo started falling. A fallen photo keeps its empty

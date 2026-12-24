@@ -45,7 +45,6 @@ struct GrabArea: NSViewRepresentable {
         view.onHangBack = { line.onHangBack?(id) }
         view.onClick = { line.copy(id) }
         view.onDoubleClick = { line.discard(id) }
-        view.onDragStart = { line.draggingID = id }
         view.onDragEnd = {
             line.draggingID = nil
             // Moved into a folder: it is saved where you wanted it.
@@ -55,7 +54,13 @@ struct GrabArea: NSViewRepresentable {
         // Trash together.
         let inGroup = { line.selectedIDs.contains(id) && line.selectedIDs.count > 1 }
         view.dragGroup = { inGroup() ? line.selectedItems.map { ($0.url, $0.thumb) } : [] }
-        view.dragIDs = { inGroup() ? line.selectedItems.map(\.id) : [id] }
+        let dragIDs = { inGroup() ? line.selectedItems.map(\.id) : [id] }
+        view.dragIDs = dragIDs
+        view.onDragStart = {
+            line.draggingID = id
+            line.pulledIDs = Set(dragIDs())
+        }
+        view.onDragDone = { line.pulledIDs = [] }
         view.onDropped = { ids, moved in line.dropped(ids, moved: moved) }
         view.onTrash = {
             line.trash(inGroup() ? line.selectedItems.map(\.id) : [id])
@@ -287,6 +292,8 @@ final class GrabView: NSView, NSDraggingSource {
     var onDoubleClick: () -> Void = {}
     var onDragStart: () -> Void = {}
     var onDragEnd: () -> Void = {}
+    /// The drop has been dealt with, or there was none.
+    var onDragDone: () -> Void = {}
     /// What the drag under way carries, noted as it starts: the selection
     /// may have changed by the time it is dropped.
     var dragIDs: () -> [UUID] = { [] }
@@ -514,23 +521,31 @@ final class GrabView: NSView, NSDraggingSource {
             draggingSecret = false
             onDragEnd()
             if !operation.isEmpty { onDropped(draggedIDs, false) }
+            onDragDone()
             return
         }
         // Dropped on the Trash: macOS only tells us, we move the file.
         if operation.contains(.delete) {
             onDragEnd()
             onTrash()
+            onDragDone()
             return
         }
         onDragEnd()
         // Nowhere took it: it flew back and stays.
-        guard !operation.isEmpty else { return }
+        guard !operation.isEmpty else { onDragDone(); return }
         onDropped(draggedIDs, operation.contains(.move))
         // Finder finishes a move a moment later. Check again then, so a
         // pinned photo saved into a folder leaves the line too.
         if operation.contains(.move) {
-            let done = onDragEnd
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { done() }
+            let end = onDragEnd, done = onDragDone
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                end()
+                // Unless the next drag has begun, which has its own.
+                if !GrabView.isDragging { done() }
+            }
+        } else {
+            onDragDone()
         }
     }
 
