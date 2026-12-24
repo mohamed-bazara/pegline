@@ -1,17 +1,11 @@
 /* Korean. */
 
 /* AppDelegate */
-"Let Tendedero handle your screenshots?" = "Tendedero가 스크린샷을 관리하도록 할까요?";
-"Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits." = "스크린샷을 찍는 즉시 플로팅 썸네일 없이 빨랫줄에 걸리고, 데스크탑에 쌓이지 않아요. 보관하려면 폴더로 드래그하고, 버리려면 X 버튼을 클릭하세요. 메뉴 막대에서 언제든 끌 수 있고, Tendedero를 종료하면 원래 설정으로 돌아가요.";
-"Turn on" = "켜기";
-"Not now" = "나중에";
 "Hide line" = "빨랫줄 가리기";
 "Show line" = "빨랫줄 보기";
 "Take everything down" = "모두 걷어내기";
 "Put back" = "다시 걸기";
 "Screenshots" = "스크린샷";
-"Handle screenshots" = "스크린샷 관리";
-"Screenshots hang instantly and skip the Desktop" = "스크린샷이 바로 걸리고 데스크탑을 거치지 않아요";
 "Copy each screenshot" = "스크린샷마다 복사";
 "Each new screenshot goes to the clipboard as it hangs" = "새 스크린샷이 걸리면 바로 클립보드에 복사돼요";
 "Open screenshots folder" = "스크린샷 폴더 열기";
@@ -44,8 +38,6 @@
 "When something new hangs" = "새 항목이 걸릴 때";
 "Over full screen apps" = "전체 화면 앱 위에서도";
 "Hang what you copy" = "복사한 것 걸기";
-"Hang what you copy too?" = "복사한 것도 걸까요?";
-"Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar." = "복사한 이미지, 텍스트, 링크도 빨랫줄에 걸 수 있어요. 텍스트는 메모로, 링크는 사이트와 함께요. 모두 이 Mac에만 남고, 암호 입력란의 내용은 절대 저장되지 않아요. 메뉴 막대의 ‘복사한 것 걸기’에서 언제든 바꿀 수 있어요.";
 "Images" = "이미지";
 "Text" = "텍스트";
 "Links" = "링크";
@@ -92,8 +84,6 @@
 "Save to Desktop (inbox or Desktop only)" = "데스크탑에 저장 (Tendedero 폴더 또는 데스크탑만)";
 
 /* Open at login, offered on each install and update */
-"Open Tendedero at login?" = "로그인 시 Tendedero를 열까요?";
-"Tendedero does not open when you log in, so after a restart the line is gone until you open it again." = "Tendedero는 로그인할 때 열리지 않아서, 재시동하면 다시 열 때까지 빨랫줄이 사라져요.";
 
 /* Copied text */
 "Text you copy hangs on the line too" = "복사한 텍스트도 빨랫줄에 걸려요";
@@ -107,12 +97,6 @@
 "Zoom on hover" = "포인터를 올리면 확대";
 
 /* Screenshot location */
-"Screenshot location" = "스크린샷 위치";
-"Choose Folder…" = "폴더 선택…";
-"Tendedero’s hidden folder" = "Tendedero 숨김 폴더";
-"Screenshots saved in a folder you choose stay there when you take them off the line." = "직접 선택한 폴더에 저장된 스크린샷은 줄에서 내려도 그대로 남습니다.";
-"Could not use the screenshot folder" = "스크린샷 폴더를 사용할 수 없습니다";
-"Choose a writable folder and try again." = "쓰기 가능한 폴더를 선택한 후 다시 시도하십시오.";
 
 /* Where the line comes down from */
 "Area" = "영역";

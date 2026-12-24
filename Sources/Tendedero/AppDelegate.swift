@@ -11,13 +11,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panel: LinePanel!
     private var statusItem: NSStatusItem!
     private var watcher: ScreenshotWatcher!
-    /// In inbox mode, a second watcher on the Desktop. If a macOS version
-    /// ignores the screenshot settings (macOS 27 renamed one), captures keep
-    /// landing on the Desktop, and they still hang on the line.
     /// Folders chosen in "Also watch folders", like the one another
     /// screenshot app saves to.
     private var folderWatchers: [ScreenshotWatcher] = []
     private var clipboardWatcher: ClipboardWatcher!
+    private var paste: Paste!
+    /// ⌃⌘1 to ⌃⌘9 paste what hangs there, whether the line is down or not.
+    private var pasteKeys: [HotKey] = []
+    private var settings: SettingsWindow!
     private var noteWatcher: NoteWatcher!
     private var signalSources: [DispatchSourceSignal] = []
     private var hotKey: HotKey?
@@ -37,24 +38,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isPresent = false
     /// Whether the line has slid down into view.
     private var isRevealed = false
-    /// Opened on purpose with the shortcut or the menu: it stays down until
-    /// the cursor has visited it and left, or the shortcut is pressed again.
-    private var pinned = false
     /// A new screenshot shows itself for a moment, then tucks away.
     private var peekUntil = Date.distantPast
     private var hotZoneSince: Date?
     /// Where the pointer settled in the reveal area. Moving off it starts the
     /// wait again, so passing through on the way to a tab does not count.
     private var hotZoneAnchor: NSPoint?
-    /// Handle screenshots is on, but its folder could not be used at launch.
-    private var inboxUnavailable = false
     /// When the line, while down, last looked for Mission Control.
     private var missionControlCheckedAt = Date.distantPast
     /// After a click in the menu bar the line stays up there hidden until the
     /// pointer leaves the menu bar, so it does not come back over a menu.
     private var menuBarSuppressed = false
     private var clickMonitors: [Any] = []
-    private var awaySince: Date?
+    /// When the line came down, or was last touched in any way.
+    private var touchedAt = Date.distantPast
     /// Whether the line should be up, if nothing prevents it. A full screen
     /// app on that screen does: the line waits until you leave full screen.
     private var wanted = false
@@ -78,52 +75,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { UserDefaults.standard.set(newValue, forKey: "keepLineDown") }
     }
 
-    // What brings the line down, from the menu bar's "Bring the line down".
-    // Out of the box, the first two are on and the third off.
+    // What brings the line down by itself, from the menu bar's "Bring the
+    // line down". Both are off out of the box: only the shortcut and the menu
+    // do.
 
-    /// Resting the pointer in the menu bar. Off, only the shortcut and the
-    /// menu open it.
+    /// Resting the pointer in the menu bar.
     static var opensFromMenuBar: Bool {
-        get { !UserDefaults.standard.bool(forKey: "menuBarRevealOff") }
-        set { UserDefaults.standard.set(!newValue, forKey: "menuBarRevealOff") }
+        get { UserDefaults.standard.bool(forKey: "menuBarReveal") }
+        set { UserDefaults.standard.set(newValue, forKey: "menuBarReveal") }
     }
 
     /// Something new hanging shows itself for a moment. Off, it hangs
     /// quietly and waits for you to bring the line down.
     static var peeksAtNew: Bool {
-        get { !UserDefaults.standard.bool(forKey: "quietHang") }
-        set { UserDefaults.standard.set(!newValue, forKey: "quietHang") }
+        get { UserDefaults.standard.bool(forKey: "peekAtNew") }
+        set { UserDefaults.standard.set(newValue, forKey: "peekAtNew") }
+    }
+
+    /// The icon in the menu bar, from Settings. Without it, opening the app
+    /// from Finder or Spotlight still shows the settings.
+    static var showsMenuBarIcon: Bool {
+        get { !UserDefaults.standard.bool(forKey: "menuBarIconOff") }
+        set { UserDefaults.standard.set(!newValue, forKey: "menuBarIconOff") }
+    }
+
+    /// What you copy hangs without asking first; each kind can be turned off.
+    private static func registerDefaults() {
+        UserDefaults.standard.register(defaults: [
+            "clipboardEnabled": true, "clipboardTextEnabled": true, "clipboardLinksEnabled": true,
+            "copyScreenshots": true,
+        ])
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Asked first: only while this event is being handled does macOS say
+        // whether you opened the app or it opened at login.
+        let atLogin = Self.openedAtLogin
+        Self.registerDefaults()
         let host = NSHostingView(rootView: LineView(line: line))
         host.sizingOptions = []
         panel = LinePanel(content: host)
-        panel.placeOnScreen()
+        placeLine()
         updateCapacity()
 
         RevealPreview.shared.geometry = { [weak self] area, screen, leavingOutNotch in
             (Self.menuBarBand(of: screen), self?.revealRects(area, on: screen, leavingOutNotch: leavingOutNotch) ?? [])
         }
 
-        // Before the first-launch offer, which marks the install as used.
-        Inbox.settle()
-        if Inbox.isEnabled {
-            do {
-                try Inbox.apply()
-            } catch {
-                // The folder may be on a drive that is not there yet. Left
-                // off for this session only; the next launch tries again.
-                Inbox.restore()
-                inboxUnavailable = true
-                DispatchQueue.main.async { [weak self] in self?.showScreenshotFolderError(error) }
-            }
-        }
+        FloatingThumbnail.skip()
         restoreSettingsOnTermination()
         startWatcher()
-        clipboardWatcher = ClipboardWatcher { [weak self] url in self?.hangCapture(url) }
+        clipboardWatcher = ClipboardWatcher { [weak self] url, change in
+            self?.hangCapture(url)
+            self?.line.cameFromClipboard(url, change: change)
+        }
+        clipboardWatcher.isNewest = { [weak self] url in self?.line.newest?.url == url }
         clipboardWatcher.onSecret = { [weak self] text in self?.hangSecret(text) }
         if ClipboardWatcher.isEnabled { clipboardWatcher.start() }
+        paste = Paste(
+            onPaste: { [weak self] in
+                self?.clipboardWatcher.willPaste()
+                self?.line.pasted()
+            },
+            onTerminalPaste: { [weak self] in
+                self?.clipboardWatcher.willPaste()
+                self?.line.pasted(picturesOnly: true)
+            })
+        registerPasteKeys()
         // A note edited elsewhere shows its new words; one deleted leaves the line.
         noteWatcher = NoteWatcher { [weak self] in
             self?.line.prune()
@@ -147,14 +165,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         registerClearShortcut()
 
         let expiry = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.line.expire() }
+            MainActor.assumeIsolated {
+                self?.line.expire()
+                self?.line.trashRetired()
+                self?.followScreenshotFolder()
+            }
         }
         expiry.tolerance = 10
         RunLoop.main.add(expiry, forMode: .common)
         expiryTimer = expiry
 
         setUpStatusItem()
-        watchMenuBarClicks()
+        settings = SettingsWindow(actions: .init(
+            line: line,
+            clipboardChanged: { [weak self] in self?.refreshClipboardWatcher() },
+            sizeChanged: { [weak self] in self?.setSize($0) },
+            menuBarIconChanged: { [weak self] in self?.statusItem.isVisible = Self.showsMenuBarIcon },
+            changeShortcut: { [weak self] done in self?.changeShortcut(done) },
+            screenshotFolder: { [weak self] in self?.watcher.folder ?? ScreenshotWatcher.screenshotFolder() }))
+        watchClicks()
         watchPutBackKey()
 
         // Hang on Tendedero, in the menu of images in Finder and other apps.
@@ -164,12 +193,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Markup.shared.onSaved = { [weak self] url in self?.line.reloadThumbnail(for: url) }
         Share.shared.clearAll()
         Trim.shared.onSaved = { [weak self] url in self?.line.reloadThumbnail(for: url) }
-        panel.onScroll = { [weak self] event in
-            // Sideways on a trackpad, or the wheel of a mouse.
-            let delta = abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY)
-                ? event.scrollingDeltaX : event.scrollingDeltaY
-            self?.line.scroll(by: event.hasPreciseScrollingDeltas ? delta : delta * 12)
-        }
         line.onFall = { [weak self] item in self?.fall(item) }
         line.onHold = { [weak self] id in self?.hold(id) }
         line.onHangBack = { id in Held.hangBack(id) }
@@ -179,7 +202,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.itemsChanged() }
             .store(in: &cancellables)
-        // Photos kept from last time show themselves for a moment.
+        // While searching, only what matches hangs, and may need less room.
+        line.$query
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.fitPanel() }
+            .store(in: &cancellables)
+        // What hung last time waits there, out of sight.
         if line.liveCount > 0 { comeDown(on: nil) }
 
         // Entering or leaving full screen switches Space. Check again once the
@@ -205,59 +234,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.panel.placeOnScreen()
+                self?.placeLine()
                 self?.updateCapacity()
             }
         }
 
-        if !Inbox.wasOffered {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                self?.offerInbox()
-                self?.offerCopying()
-            }
-        } else if !Self.copyingOffered {
-            // Updated from a version that only hung screenshots: shown once.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.offerCopying() }
-        } else if Self.shouldOfferLogin {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { Self.offerLogin() }
-        }
+        // Opened by you, from Finder or Spotlight, it shows its settings. At
+        // login it only gets to work.
+        if !atLogin { settings.show() }
+    }
 
-        if !UserDefaults.standard.bool(forKey: "welcomed") {
-            UserDefaults.standard.set(true, forKey: "welcomed")
-            keepOpen = true
-            wanted = true
-            refresh()
-            reveal(pinned: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
-                guard let self, self.line.liveCount == 0 else { return }
-                self.keepOpen = false
-                self.wanted = false
-                self.refresh()
-            }
-        }
+    /// Opened again while it runs.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settings.show()
+        return false
+    }
+
+    private static var openedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == kAEOpenApplication else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if Inbox.isEnabled { Inbox.restore() }
+        FloatingThumbnail.restore()
         Share.shared.clearAll()
     }
 
-    // MARK: Inbox mode
+    // MARK: What hangs
+
+    /// The folder macOS saves screenshots to was changed, from the Options of
+    /// ⇧⌘5 for example: the line follows it.
+    private func followScreenshotFolder() {
+        guard watcher.folder.standardizedFileURL != ScreenshotWatcher.screenshotFolder().standardizedFileURL
+                || recordingFolder != ScreenshotWatcher.recordingFolder() else { return }
+        startWatcher()
+    }
+
+    private var recordingFolder: URL?
 
     private func startWatcher() {
         watcher?.stop()
         watcher = ScreenshotWatcher(
-            onNew: { [weak self] url in self?.hangCapture(url, screenshot: true) },
+            onNew: { [weak self] url in self?.hangCapture(url, copying: Self.copiesScreenshots) },
             onChange: { [weak self] in self?.line.prune(); self?.line.refreshEdited() })
         watcher.start()
         folderWatchers.forEach { $0.stop() }
         folderWatchers = []
+        recordingFolder = ScreenshotWatcher.recordingFolder()
+        if let recordingFolder {
+            let recordings = ScreenshotWatcher(
+                folder: recordingFolder, onlyRecordings: true,
+                onNew: { [weak self] url in self?.hangCapture(url, copying: Self.copiesScreenshots) },
+                onChange: { [weak self] in self?.line.prune() })
+            recordings.start()
+            folderWatchers.append(recordings)
+        }
         // A folder may also be watched for screenshots, like the Desktop; an
         // image both report hangs once.
         for folder in Self.extraFolders {
             let extra = ScreenshotWatcher(
                 folder: folder, anyImage: true,
-                onNew: { [weak self] url in self?.hangCapture(url) },
+                onNew: { [weak self] url in self?.hangCapture(url, copying: Self.copiesScreenshots) },
                 onChange: { [weak self] in self?.line.prune(); self?.line.refreshEdited() })
             extra.start()
             folderWatchers.append(extra)
@@ -297,7 +334,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { UserDefaults.standard.set(newValue.map(\.path), forKey: "extraFolders") }
     }
 
-    /// Each new screenshot goes to the clipboard as it hangs.
+    /// Each new screenshot, or anything else that comes into a watched
+    /// folder, goes to the clipboard as it hangs: ⌘V pastes the newest thing
+    /// on the line.
     static var copiesScreenshots: Bool {
         get { UserDefaults.standard.bool(forKey: "copyScreenshots") }
         set { UserDefaults.standard.set(newValue, forKey: "copyScreenshots") }
@@ -317,160 +356,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startWatcher()
     }
 
-    private func setInbox(_ on: Bool) {
-        if on {
-            do {
-                try Inbox.apply()
-            } catch {
-                showScreenshotFolderError(error)
-                return
-            }
-        } else {
-            Inbox.restore()
-        }
-        Inbox.isEnabled = on
-        inboxUnavailable = false
-        startWatcher()
-    }
-
-    private func chooseScreenshotFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = Inbox.folder
-        panel.message = L("Screenshots saved in a folder you choose stay there when you take them off the line.")
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        setScreenshotFolder(url)
-    }
-
-    private func setScreenshotFolder(_ url: URL?) {
-        do {
-            try Inbox.selectFolder(url)
-            if Inbox.isEnabled { startWatcher() }
-        } catch {
-            showScreenshotFolderError(error)
-        }
-    }
-
-    private func showScreenshotFolderError(_ error: Error) {
-        let alert = NSAlert()
-        alert.messageText = L("Could not use the screenshot folder")
-        alert.informativeText = L("Choose a writable folder and try again.") + "\n\n" + error.localizedDescription
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
-    }
-
-    /// Asked once. Changing system settings is the user's call, never ours.
-    private func offerInbox() {
-        Inbox.wasOffered = true
-        let alert = NSAlert()
-        alert.messageText = L("Let Tendedero handle your screenshots?")
-        alert.informativeText = L(
-            "Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits.")
-        alert.addButton(withTitle: L("Turn on"))
-        alert.addButton(withTitle: L("Not now"))
-        if let icon = NSImage(named: "Pegline") ?? NSApp.applicationIconImage { alert.icon = icon }
-        // A menu bar app that does not open at login is gone after the first
-        // restart, so the first launch offers it too, ticked.
-        let login = Self.shouldOfferLogin ? NSButton(checkboxWithTitle: L("Open at login"), target: nil, action: nil) : nil
-        if let login {
-            login.state = .on
-            alert.accessoryView = login
-            Self.loginOffered()
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn { setInbox(true) }
-        if login?.state == .on { Self.openAtLogin() }
-    }
-
-    // MARK: Hang what you copy
-
-    private static let copyingOfferedKey = "copyingOffered"
-    private static var copyingOffered: Bool {
-        get { UserDefaults.standard.bool(forKey: copyingOfferedKey) }
-        set { UserDefaults.standard.set(newValue, forKey: copyingOfferedKey) }
-    }
-
-    /// Asked once, on the first launch or the first after an update: what
-    /// you copy can hang too. Each kind is ticked and shown, but nothing is
-    /// kept until Turn on. Open at login rides along when it is due, so an
-    /// update asks one thing, not two.
-    private func offerCopying() {
-        Self.copyingOffered = true
-        let alert = NSAlert()
-        alert.messageText = L("Hang what you copy too?")
-        alert.informativeText = L("Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar.")
-        alert.addButton(withTitle: L("Turn on"))
-        alert.addButton(withTitle: L("Not now"))
-        if let icon = NSImage(named: "Pegline") ?? NSApp.applicationIconImage { alert.icon = icon }
-        let kinds: [(String, ReferenceWritableKeyPath<ClipboardWatcher.Type, Bool>)] = [
-            (L("Images"), \.imagesEnabled), (L("Text"), \.textEnabled), (L("Links"), \.linksEnabled),
-        ]
-        let boxes = kinds.map { kind -> NSButton in
-            let box = NSButton(checkboxWithTitle: kind.0, target: nil, action: nil)
-            box.state = .on
-            return box
-        }
-        let login = Self.shouldOfferLogin ? NSButton(checkboxWithTitle: L("Open at login"), target: nil, action: nil) : nil
-        login?.state = .on
-        if login != nil { Self.loginOffered() }
-        let stack = NSStackView(views: boxes + (login.map { [$0] } ?? []))
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        // Open at login is a separate question: a little apart.
-        if login != nil { stack.setCustomSpacing(14, after: boxes[boxes.count - 1]) }
-        stack.frame = NSRect(x: 0, y: 0, width: 240, height: stack.fittingSize.height)
-        alert.accessoryView = stack
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            for (kind, box) in zip(kinds, boxes) { ClipboardWatcher.self[keyPath: kind.1] = box.state == .on }
-            refreshClipboardWatcher()
-        }
-        if login?.state == .on { Self.openAtLogin() }
-    }
-
     // MARK: Open at login
 
-    private static let loginOfferedKey = "loginOfferedVersion"
-    private static var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    }
-
-    /// Each install or update asks once whether Tendedero should open at
-    /// login, unless it already does.
-    private static var shouldOfferLogin: Bool {
-        SMAppService.mainApp.status != .enabled
-            && UserDefaults.standard.string(forKey: loginOfferedKey) != version
-    }
-
-    private static func loginOffered() {
-        UserDefaults.standard.set(version, forKey: loginOfferedKey)
-    }
-
-    private static func offerLogin() {
-        loginOffered()
-        let alert = NSAlert()
-        alert.messageText = L("Open Tendedero at login?")
-        alert.informativeText = L("Tendedero does not open when you log in, so after a restart the line is gone until you open it again.")
-        alert.addButton(withTitle: L("Open at login"))
-        alert.addButton(withTitle: L("Not now"))
-        if let icon = NSImage(named: "Pegline") ?? NSApp.applicationIconImage { alert.icon = icon }
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn { openAtLogin() }
-    }
-
     /// Turned off in System Settings, macOS asks for approval there.
-    private static func openAtLogin() {
-        guard SMAppService.mainApp.status != .enabled else { return }
+    static func setOpensAtLogin(_ on: Bool) {
+        guard (SMAppService.mainApp.status == .enabled) != on else { return }
         toggleLaunchAtLogin()
-        if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        if on, SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     }
 
-    /// Watching the clipboard is opt in, from the menu bar only.
     private func refreshClipboardWatcher() {
         if ClipboardWatcher.isEnabled { clipboardWatcher.start() } else { clipboardWatcher.stop() }
         updateStatusIcon()
@@ -483,7 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler {
-                if Inbox.isEnabled { Inbox.restore() }
+                FloatingThumbnail.restore()
                 exit(0)
             }
             source.resume()
@@ -496,6 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// An empty line goes away, unless it was opened on purpose.
     private func itemsChanged() {
         updateStatusIcon()
+        fitPanel()
         Held.forget(except: Set(line.items.filter { !$0.falling && $0.held }.map(\.id)))
         guard line.liveCount == 0, !keepOpen, undoAnchor == nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
@@ -505,10 +400,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// The line comes down on that screen for a moment, then tucks away.
-    /// Without a screen, it uses the one under the pointer.
+    /// The line's strip, as tall as what hangs needs.
+    private func placeLine(on screen: NSScreen? = nil) {
+        panel.placeOnScreen(screen, for: line.shown.count)
+    }
+
+    /// More or less hangs now, on the screen it is on.
+    private func fitPanel() {
+        guard let screen = panel.screen else { return }
+        placeLine(on: screen)
+    }
+
+    /// Something hangs or came back: the line is there from now on, and shows
+    /// itself for a moment if that is turned on. One that is down already
+    /// stays on its screen. Without a screen, it uses the one under the
+    /// pointer.
     private func comeDown(on screen: NSScreen?) {
-        panel.placeOnScreen(screen)
+        if !isRevealed || Self.peeksAtNew { placeLine(on: screen) }
         updateCapacity()
         wanted = true
         refresh()
@@ -519,7 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// A new screenshot lifts off from where it was taken and flies to its
     /// place on the line. Without a known capture area it simply drops in.
-    private func hangCapture(_ url: URL, screenshot: Bool = false) {
+    private func hangCapture(_ url: URL, copying: Bool = false) {
         // Several watchers may report a file we just saved. Keep ignoring
         // that same file after either a move or a copy.
         guard !line.isDesktopSave(url) else { return }
@@ -544,8 +452,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             itemsChanged()
             return
         }
-        // Recordings hang from the same folder, but the option is for screenshots.
-        if screenshot, Self.copiesScreenshots, !isRecording(url) { line.copy(id) }
+        // A download that happens to land in the same folder hangs, but must not
+        // replace what you copied.
+        if copying, !ScreenshotWatcher.isDownload(url) { line.copy(id) }
         guard let from else { return }
         // Let the line come down and lay out before measuring the landing spot.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
@@ -599,12 +508,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// as the line view.
     private func cardFrame(for id: UUID) -> CGRect? {
         guard let index = line.items.firstIndex(where: { $0.id == id }) else { return nil }
-        let width = panel.frame.width
-        let x = Layout.x(index: index, count: line.items.count, width: width,
-                         visible: line.visibleCount, scroll: line.scroll, pinned: line.pinnedLead)
-        let viewTop = Layout.ropeY(x: x, width: width) - Layout.pinAbove
-        let cardTop = viewTop + PeggedView.cardOffsetBelowTop
-        let size = PeggedView.cardSize(for: line.items[index])
+        let width = panel.frame.width, count = line.items.count
+        let fit = Layout.fit(count: count, width: width)
+        let place = Layout.place(index: index, count: count, width: width, fit: fit)
+        let x = place.x
+        let cardTop = place.y + (PeggedView.cardOffsetBelowTop - Layout.pinAbove) * fit.scale
+        let size = PeggedView.cardSize(for: line.items[index], scale: fit.scale)
         return CGRect(x: panel.frame.minX + x - size.width / 2,
                       y: panel.frame.maxY - cardTop - size.height,
                       width: size.width, height: size.height)
@@ -623,9 +532,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             dismiss()
         }
-        // The cursor is watched while there is a line, even tucked away,
-        // to notice it pushing against the top edge.
-        if wanted { startMouseTracking() } else { stopMouseTracking() }
+        trackMouse()
+    }
+
+    /// The cursor is watched while the line is down. Tucked away, only when
+    /// something other than the shortcut can bring it down: otherwise the app
+    /// has nothing to do until then.
+    private func trackMouse() {
+        if wanted, isRevealed || Self.opensFromMenuBar || Self.keepsDown { startMouseTracking() } else { stopMouseTracking() }
     }
 
     private func present() {
@@ -659,7 +573,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         old.contentView = NSView()
         old.orderOut(nil)
         let fresh = LinePanel(content: content ?? NSView())
-        fresh.onScroll = old.onScroll
         fresh.setFrame(old.frame, display: false)
         fresh.ignoresMouseEvents = old.ignoresMouseEvents
         fresh.alphaValue = old.alphaValue
@@ -667,11 +580,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         fresh.orderFrontRegardless()
     }
 
-    private func reveal(pinned: Bool = false, peekFor seconds: TimeInterval = 0) {
+    private func reveal(peekFor seconds: TimeInterval = 0) {
         guard isPresent else { return }
-        if pinned { self.pinned = true }
         if seconds > 0 { peekUntil = Date().addingTimeInterval(seconds) }
-        awaySince = nil
+        touchedAt = Date()
         setRevealed(true)
     }
 
@@ -680,8 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         isRevealed = on
         if on { tuckedByHand = false }
         line.revealed = on
-        // It always comes down showing the newest.
-        if on { line.scroll = 0 }
+        trackMouse()
         // Tucked away, the line leaves no window behind: an invisible strip
         // over the top of the screen would still sit above other apps for
         // anything that checks what is on top, like screen automation.
@@ -695,6 +606,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self, !self.isRevealed else { return }
                 self.panel.orderOut(nil)
             }
+            // The gaps of what was taken down close out of sight.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+                guard let self, !self.isRevealed else { return }
+                self.line.closeGaps()
+            }
         }
         if !on {
             // Tucked away by any means, a search under way ends with it.
@@ -705,7 +621,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             line.clearSelection()
             holdSelectionKeys(false)
             holdKeyboard(false)
-            pinned = false
             peekUntil = .distantPast
             panel.ignoresMouseEvents = true
             // Opened on purpose lasts until the line tucks away, however that
@@ -728,7 +643,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tuckToken += 1
         if !isRevealed { toggle() }
         keepOpen = true
-        pinned = true
         searchBar.show(below: panel.frame)
         // The field has the keyboard: the arrows and numbers come from it.
         holdKeyboard(false)
@@ -757,13 +671,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggle() {
         tuckToken += 1
-        if isRevealed && !keyboardHasLine && searchBar?.isShown != true {
-            // In view without the keys: down by itself for a capture or the
-            // pointer, or the keys went back while it stayed. The shortcut
+        if isRevealed && !openedOnPurpose && !keyboardHasLine && searchBar?.isShown != true {
+            // Down by itself, for a capture or the pointer. The shortcut
             // keeps it and hands it the keyboard; pressed again, it goes up.
             keepOpen = true
             openedOnPurpose = true
-            pinned = true
+            touchedAt = Date()
             holdKeyboard(true)
         } else if isRevealed {
             setRevealed(false)
@@ -772,10 +685,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             keepOpen = true
             wanted = true
             openedOnPurpose = true
-            panel.placeOnScreen()
+            placeLine()
             updateCapacity()
             refresh()
-            reveal(pinned: true)
+            reveal()
             holdKeyboard(true)
         }
     }
@@ -854,8 +767,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
 
-    /// A click anywhere in the top bar of any screen, a menu or an icon, puts the line away.
-    private func watchMenuBarClicks() {
+    /// A click anywhere else puts the line away: in another app, on the
+    /// desktop, in the menu bar or in the settings.
+    private func watchClicks() {
         let handler: (NSEvent?) -> Void = { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -866,21 +780,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard NSScreen.screens.contains(where: { NSMouseInRect(p, Self.menuBarBand(of: $0), false) }) else { return }
                 self.menuBarSuppressed = true
                 self.hotZoneSince = nil
-                if self.isRevealed {
-                    self.pinned = false
-                    self.setRevealed(false)
-                }
+                if self.isRevealed { self.setRevealed(false) }
             }
         }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: handler) {
+        // Clicks on the line itself never come this way: they are the app's own.
+        let elsewhere: () -> Void = { [weak self] in
+            guard let self, self.isRevealed, !Self.keepsDown || self.line.liveCount == 0,
+                  !GrabView.isShowingMenu, !Share.shared.isOpen else { return }
+            self.setRevealed(false)
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { event in
+            handler(event)
+            MainActor.assumeIsolated { elsewhere() }
+        }) {
             clickMonitors.append(global)
         }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { e in handler(e); return e }) {
+        if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
+            handler(event)
+            MainActor.assumeIsolated { if let self, self.settings.owns(event.window) { elsewhere() } }
+            return event
+        }) {
             clickMonitors.append(local)
         }
     }
-    /// How long the cursor is away before the line tucks back up.
-    private static let retractDelay: TimeInterval = 0.5
+
+    /// How long the line stays down without the pointer on it, or anything
+    /// else being done with it.
+    private static let retractDelay: TimeInterval = 5
+
+    /// Where the pointer counts as being on the line: over and around the
+    /// photos, or near the rope while there are none. Not the whole strip,
+    /// which is as wide as the screen and covers what you work on.
+    private func isOnLine(_ mouse: NSPoint) -> Bool {
+        let photos = line.hitRects.values.reduce(CGRect.null) { $0.union($1) }
+        guard !photos.isNull else {
+            return NSMouseInRect(mouse, NSRect(x: panel.frame.minX, y: panel.frame.maxY - 60, width: panel.frame.width, height: 60), false)
+        }
+        let around = photos.insetBy(dx: -30, dy: -30)
+        return NSMouseInRect(mouse, NSRect(x: panel.frame.minX + around.minX, y: panel.frame.maxY - around.maxY,
+                                           width: around.width, height: around.height), false)
+    }
 
     private func tick() {
         let mouse = NSEvent.mouseLocation
@@ -897,7 +836,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             holdPutBackKey(false)
             holdPhotoKeys(over: nil)
             holdSelectionKeys(false)
-            line.closeGaps()
             // Resting in the middle of the menu bar brings the line down on
             // that screen. Pushing against the top edge is part of it, and it
             // also works when another display sits above and the pointer
@@ -924,7 +862,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     hotZoneSince = nil
                     hotZoneAnchor = nil
                     if panel.screen != screen {
-                        panel.placeOnScreen()
+                        placeLine()
                         updateCapacity()
                     }
                     refresh()
@@ -942,7 +880,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if now.timeIntervalSince(missionControlCheckedAt) >= 0.5 {
             missionControlCheckedAt = now
             if Self.missionControlIsOpen {
-                pinned = false
                 setRevealed(false)
                 return
             }
@@ -951,18 +888,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateMousePassThrough(mouse)
         updateZoom(mouse)
 
-        // The line's zone runs from its lowest point up to the top of the
-        // screen, menu bar included, so moving up never hides it.
-        var zone = panel.frame
-        if let screen = panel.screen { zone.size.height = screen.frame.maxY - zone.minY }
-        let inside = NSMouseInRect(mouse, zone, false)
+        let inside = isOnLine(mouse)
         // While searching, the keys belong to the search field: Space and
         // Delete type, and ⌘Z undoes typing.
         let searching = searchBar?.isShown == true
         let atUndoAnchor = isAtUndoAnchor(mouse)
-        if inside && pinned && !searching { pinned = false }
+        let photo = photo(under: mouse)
+        if line.hoveredID != photo { line.hoveredID = photo }
         holdPutBackKey((inside || atUndoAnchor) && !searching && !GrabView.isShowingMenu && !Share.shared.isOpen)
-        holdPhotoKeys(over: inside && !searching ? photo(under: mouse) : nil)
+        holdPhotoKeys(over: searching ? nil : photo)
         holdSelectionKeys(inside && !searching && !GrabView.isShowingMenu && !Share.shared.isOpen)
         watchKeyboard(now: now)
         // Gaps left by discarded photos close once the pointer moves away.
@@ -971,18 +905,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A search keeps the line down until Escape or a click elsewhere, and
         // Keep the line down while something hangs on it.
         let keptDown = Self.keepsDown && line.liveCount > 0
-        let busy = keptDown || pinned || searching || atUndoAnchor || GrabView.isDragging || GrabView.isShowingMenu || Share.shared.isOpen
-            || line.pressedID != nil || now < peekUntil
-        if inside || busy {
-            awaySince = nil
-        } else {
-            let since = awaySince ?? now
-            awaySince = since
-            if now.timeIntervalSince(since) >= Self.retractDelay {
-                awaySince = nil
-                setRevealed(false)
-            }
-        }
+        let busy = keptDown || searching || line.showsNumbers || GrabView.isDragging || GrabView.isShowingMenu
+            || Share.shared.isOpen || line.pressedID != nil || now < peekUntil
+        if inside || busy { touchedAt = now }
+        if now.timeIntervalSince(max(touchedAt, keyboardUsedAt)) >= Self.retractDelay { setRevealed(false) }
     }
 
     /// Kept down, a line that went up by itself, for Mission Control, a full
@@ -996,7 +922,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               !FullScreen.blocksLine(on: screen), !OneDesktop.blocksLine(on: screen),
               !Self.missionControlIsOpen else { return }
         if panel.screen == nil {
-            panel.placeOnScreen(screen)
+            placeLine(on: screen)
             updateCapacity()
         }
         wanted = true
@@ -1024,7 +950,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CGRect(x: panel.frame.minX + $0.value.minX, y: panel.frame.maxY - $0.value.maxY,
                    width: $0.value.width, height: $0.value.height)
         }
-        zoom.update(item, card: card, on: screen)
+        zoom.update(item, card: card, under: panel.frame.minY, on: screen)
     }
 
     /// The panel spans the whole width of the screen, so it only accepts the
@@ -1137,11 +1063,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// only to look, it never keeps the arrows from the app you go back to.
     /// Down by itself, for a capture or the pointer, it takes none of them.
     private var keyboardKeys: [HotKey] = []
+    private static let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
     private var keyboardHasLine = false
     private var keyboardClickMonitor: Any?
     /// When the line took the keys, or one of them was last pressed.
     private var keyboardUsedAt = Date.distantPast
-    private static let keyboardIdle: TimeInterval = 8
+    private static let keyboardIdle: TimeInterval = 5
 
     private func holdKeyboard(_ hold: Bool) {
         let hold = hold && isRevealed && searchBar?.isShown != true
@@ -1181,8 +1108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 delegate.tuckedByHand = true
             },
         ]
-        let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
-        for (i, code) in digits.enumerated() {
+        for (i, code) in Self.digits.enumerated() {
             keys.append(key(code, .command) { $0.copyAndTuck($0.line.numbered(i + 1)) })
         }
         keyboardKeys = keys.compactMap { $0 }
@@ -1191,7 +1117,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Each tick: Command shows the numbers, and the
     /// keys go back once they are left alone or something else is typed.
     private func watchKeyboard(now: Date) {
+        // NSEvent's copy only follows the events this app receives, and
+        // the keyboard is another app's.
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        let command = flags.contains(.maskCommand) && flags.isDisjoint(with: [.maskAlternate, .maskShift])
+        let control = command && flags.contains(.maskControl)
+        // Command alone copies, which works only while the line has the keys.
+        let numbers = control || command && keyboardHasLine
+        if line.numbersPaste != control { line.numbersPaste = control }
+        if searchBar?.isShown != true, line.showsNumbers != numbers { line.showsNumbers = numbers }
         guard keyboardHasLine else { return }
+        // Holding Command to read the numbers is using them too.
+        if command { keyboardUsedAt = now }
         let sinceOurs = now.timeIntervalSince(keyboardUsedAt)
         // Read from the session, which needs no permission: a key pressed
         // after the last of ours was typed into another app.
@@ -1199,18 +1136,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A key of ours is counted here a moment before its action stamps
         // it, so a key is judged only once that moment has passed.
         let typedElsewhere = sinceAnyKey > 0.2 && sinceAnyKey < sinceOurs - 0.3
-        if sinceOurs > Self.keyboardIdle || typedElsewhere {
-            holdKeyboard(false)
+        if sinceOurs > Self.keyboardIdle || typedElsewhere { holdKeyboard(false) }
+    }
+
+    // MARK: Pasting by number
+
+    private func registerPasteKeys() {
+        pasteKeys = Self.digits.enumerated().compactMap { i, code in
+            HotKey(Shortcut(keyCode: code, modifiers: [.command, .control], key: "\(i + 1)")) { [weak self] in
+                self?.paste(number: i + 1)
+            }
+        }
+    }
+
+    /// ⌃⌘ and a number: that photo, note or link goes into the app in front,
+    /// where the cursor is, and leaves the line.
+    private func paste(number: Int) {
+        guard let id = line.numbered(number), NSApp.keyWindow == nil || searchBar.isShown else { NSSound.beep(); return }
+        touchedAt = Date()
+        guard Paste.isAllowed else {
+            // Still copied, so ⌘V by hand gets it there meanwhile.
+            line.copy(id)
+            Paste.askPermission()
             return
         }
-        // NSEvent's copy only follows the events this app receives, and
-        // the keyboard is another app's.
-        let flags = CGEventSource.flagsState(.combinedSessionState)
-        let command = flags.contains(.maskCommand)
-            && flags.isDisjoint(with: [.maskAlternate, .maskControl, .maskShift])
-        if line.showsNumbers != command { line.showsNumbers = command }
-        // Holding Command to read the numbers is using them too.
-        if command { keyboardUsedAt = now }
+        // The search field has the keyboard: it goes back to the app first.
+        let searching = searchBar.isShown
+        line.copy(id)
+        if searching { endSearch(tuckAway: true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (searching ? 0.15 : 0)) { [weak self] in
+            Paste.type()
+            self?.line.handedOver([id])
+        }
     }
 
     /// Copied, and the line goes back up, as after Return in a search.
@@ -1234,11 +1191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let keptDown = Self.keepsDown && self.line.liveCount > 0
             if self.searchBar?.isShown == true { self.endSearch(tuckAway: !keptDown); return }
             guard self.isRevealed else { return }
-            if keptDown {
-                // Down as Keep the line down holds it, not as the shortcut did.
-                self.pinned = false
-                return
-            }
+            if keptDown { return }
             self.setRevealed(false)
             self.tuckedByHand = true
         }
@@ -1330,7 +1283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// to show the photos going back.
     private func putBack() {
         if !isRevealed {
-            panel.placeOnScreen()
+            placeLine()
             updateCapacity()
             wanted = true
             refresh()
@@ -1360,9 +1313,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clearHotKey = HotKey(shortcut) { [weak self] in self?.line.clear() }
     }
 
-    private func changeShortcut() {
+    private func changeShortcut(_ done: @escaping () -> Void = {}) {
         record(\.current, register: registerShortcut, others: [registerSearchShortcut, registerClearShortcut],
-               registered: { [weak self] in self?.hotKey != nil })
+               registered: { [weak self] in self?.hotKey != nil }, done: done)
     }
 
     private func changeSearchShortcut() {
@@ -1379,7 +1332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// instead of doing what it does.
     private func record(_ setting: ReferenceWritableKeyPath<Shortcut.Type, Shortcut?>,
                         register: @escaping () -> Void, others: [() -> Void],
-                        registered: @escaping () -> Bool) {
+                        registered: @escaping () -> Bool, done: @escaping () -> Void = {}) {
         hotKey = nil
         searchHotKey = nil
         clearHotKey = nil
@@ -1398,6 +1351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             register()
+            done()
         }
     }
 
@@ -1419,7 +1373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let field = NSTextField(frame: NSRect(x: 0, y: 2, width: 60, height: 22))
         field.formatter = formatter
         field.alignment = .right
-        field.integerValue = Line.keepOnLine ?? 25
+        field.integerValue = Line.keepOnLine ?? range.upperBound
         let stepper = NSStepper(frame: NSRect(x: 64, y: 0, width: 19, height: 26))
         stepper.minValue = Double(range.lowerBound)
         stepper.maxValue = Double(range.upperBound)
@@ -1483,17 +1437,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setSize(_ size: Layout.Size) {
         guard size != Layout.size else { return }
         Layout.size = size
-        panel.placeOnScreen(panel.screen)
+        placeLine(on: panel.screen)
         updateCapacity()
         line.reloadThumbnails()
     }
 
     private func updateCapacity() {
-        let usable = panel.frame.width - 200
-        let fits = max(3, min(12, Int(usable / Layout.spacing)))
-        line.visibleCount = fits
-        // Fewer than fit is a choice too: five means five.
-        line.maxItems = Line.keepOnLine ?? fits
+        line.maxItems = Line.keepOnLine ?? Line.keepRange.upperBound
     }
 
     // MARK: Where the line comes down from
@@ -1518,12 +1468,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // From the drawn area if there is one, else from the area in use.
         let start = (RevealArea.drawn ?? RevealArea.current).spans(bar: bar)
         // Once the menu has closed, so the editor takes the keys.
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
             let bars = NSScreen.screens.map { AreaEditor.Bar(screen: $0, bar: Self.menuBarBand(of: $0), notch: Self.notch(of: $0)) }
             AreaEditor.leavesOutNotch = RevealArea.leavesOutNotch
             AreaEditor.open(bars: bars, on: screen, spans: start) { spans in
                 RevealArea.current = .custom(spans)
                 AppDelegate.opensFromMenuBar = true
+                self?.trackMouse()
                 RevealPreview.shared.show(RevealArea.current)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { RevealPreview.shared.hide() }
             }
@@ -1548,6 +1499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setUpStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.isVisible = Self.showsMenuBarIcon
         updateStatusIcon()
         let menu = NSMenu()
         // Items say themselves whether they can be used, like Take everything
@@ -1598,6 +1550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let keepDownItem = ClosureMenuItem(L("Keep the line down")) { [weak self] in
             guard let self else { return }
             Self.keepsDown.toggle()
+            self.trackMouse()
             self.tuckedByHand = false
             self.keepDownCheckedAt = .distantPast
             if Self.keepsDown { self.comeBackIfKeptDown(now: Date()) }
@@ -1636,43 +1589,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Where screenshots and other images come from, together.
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: L("Screenshots")))
-        let handling = Inbox.isEnabled && !inboxUnavailable
-        let inbox = ClosureMenuItem(L("Handle screenshots")) { [weak self] in
-            self?.setInbox(!handling)
-        }
-        inbox.state = handling ? .on : .off
-        inbox.toolTip = L("Screenshots hang instantly and skip the Desktop")
-        menu.addItem(inbox)
-
-        // Where screenshots are saved. Pictures/Tendedero, the hidden folder
-        // only for whoever already had it, or a folder of your own.
-        let locationItem = NSMenuItem(title: L("Screenshot location"), action: nil, keyEquivalent: "")
-        let locations = NSMenu()
-        let fm = FileManager.default
-        let pictures = fm.displayName(atPath: Inbox.defaultFolder.deletingLastPathComponent().path)
-        let ownItem = ClosureMenuItem("\(pictures) › Pegline") { [weak self] in
-            self?.setScreenshotFolder(nil)
-        }
-        ownItem.state = Inbox.folder.standardizedFileURL == Inbox.defaultFolder.standardizedFileURL ? .on : .off
-        ownItem.toolTip = Inbox.defaultFolder.path
-        locations.addItem(ownItem)
-        if Inbox.folder.standardizedFileURL == Inbox.privateFolder.standardizedFileURL {
-            let hidden = NSMenuItem(title: L("Tendedero’s hidden folder"), action: nil, keyEquivalent: "")
-            hidden.state = .on
-            hidden.toolTip = Inbox.privateFolder.path
-            locations.addItem(hidden)
-        }
-        if let custom = Inbox.customFolder {
-            let selected = NSMenuItem(title: fm.displayName(atPath: custom.path), action: nil, keyEquivalent: "")
-            selected.state = .on
-            selected.toolTip = custom.path
-            locations.addItem(selected)
-        }
-        locations.addItem(.separator())
-        locations.addItem(ClosureMenuItem(L("Choose Folder…")) { [weak self] in self?.chooseScreenshotFolder() })
-        locationItem.submenu = locations
-        menu.addItem(locationItem)
-
         menu.addItem(ClosureMenuItem(L("Open screenshots folder")) { [weak self] in
             guard let self else { return }
             NSWorkspace.shared.open(self.watcher.folder)
@@ -1774,15 +1690,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let on = Self.opensFromMenuBar
         pointer.addItem(.sectionHeader(title: L("Area")))
         for area in RevealArea.fixed {
-            let item = ClosureMenuItem(Self.title(of: area)) {
+            let item = ClosureMenuItem(Self.title(of: area)) { [weak self] in
                 RevealArea.current = area
                 AppDelegate.opensFromMenuBar = true
+                self?.trackMouse()
             }
             item.state = on && area == current ? .on : .off
             item.representedObject = AreaMenuPreview.Box(area)
             pointer.addItem(item)
         }
-        let nowhere = ClosureMenuItem(L("Nowhere (shortcut only)")) { AppDelegate.opensFromMenuBar = false }
+        let nowhere = ClosureMenuItem(L("Nowhere (shortcut only)")) { [weak self] in
+            AppDelegate.opensFromMenuBar = false
+            self?.trackMouse()
+        }
         nowhere.state = on ? .off : .on
         nowhere.representedObject = AreaMenuPreview.nowhere
         pointer.addItem(nowhere)

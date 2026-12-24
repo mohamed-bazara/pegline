@@ -5,6 +5,9 @@ import SwiftUI
 struct PeggedView: View {
     let item: Pegged
     @ObservedObject var line: Line
+    /// How much the line shrank its photos to fit them all. Everything on
+    /// the card shrinks with them.
+    var scale: CGFloat = 1
 
     @State private var swing: Double = 0
     @State private var arrived = false
@@ -18,6 +21,18 @@ struct PeggedView: View {
     private var highlighted: Bool { line.keyboardID == item.id && !item.held }
     private var lifted: Bool { hovering || highlighted }
 
+    /// Below this, photos are too small to tell apart, and grow back to about
+    /// this size under the pointer or the arrow keys, as icons do in the Dock.
+    private static let legible: CGFloat = 0.65
+    /// The corner button would cover most of a card that small. Delete, a
+    /// double click and the menu still take it down.
+    static func showsCross(at scale: CGFloat) -> Bool { scale >= legible }
+
+    private var lift: CGFloat {
+        if scale < Self.legible, line.hoveredID == item.id || highlighted, !item.held { return Self.legible / scale }
+        return lifted ? 1.035 : 1
+    }
+
     private var cornerSymbol: String {
         switch line.corner(of: item.id) {
         case .trash: "xmark"
@@ -28,8 +43,10 @@ struct PeggedView: View {
     private var pressed: Bool { line.pressedID == item.id }
 
     var body: some View {
-        VStack(spacing: -12) {
+        VStack(spacing: -12 * scale) {
             Clothespin(pinned: item.kept)
+                .scaleEffect(scale, anchor: .top)
+                .frame(width: 9 * scale, height: 26 * scale, alignment: .top)
                 .zIndex(1)
             // Held in your hand: a faded trace of it waits on its clip.
             card
@@ -60,7 +77,7 @@ struct PeggedView: View {
     }
 
     /// The card around the photo: the photo plus the glass inset.
-    static func cardSize(for size: CGSize) -> CGSize {
+    private static func cardSize(for size: CGSize) -> CGSize {
         let p = photoSize(for: size)
         return CGSize(width: p.width + Frame.inset * 2, height: p.height + Frame.inset * 2)
     }
@@ -70,13 +87,18 @@ struct PeggedView: View {
 
     /// A hidden password is a small square of its own, not a picture.
     private var photoSize: CGSize {
-        item.isSecret ? CGSize(width: SecretFace.side, height: SecretFace.side) : Self.photoSize(for: item.thumb.size)
+        let size = item.isSecret ? CGSize(width: SecretFace.side, height: SecretFace.side) : Self.photoSize(for: item.thumb.size)
+        return size.scaled(scale)
     }
 
-    static func cardSize(for item: Pegged) -> CGSize {
-        guard item.isSecret else { return cardSize(for: item.thumb.size) }
-        return CGSize(width: SecretFace.side + Frame.inset * 2, height: SecretFace.side + Frame.inset * 2)
+    static func cardSize(for item: Pegged, scale: CGFloat) -> CGSize {
+        guard item.isSecret else { return cardSize(for: item.thumb.size).scaled(scale) }
+        let side = SecretFace.side + Frame.inset * 2
+        return CGSize(width: side, height: side).scaled(scale)
     }
+
+    private var radius: CGFloat { Frame.radius * scale }
+    private var inset: CGFloat { Frame.inset * scale }
 
     /// A photo shows its picture. Copied text is drawn live as a sheet from
     /// Notes, so it follows the light or dark appearance.
@@ -85,7 +107,7 @@ struct PeggedView: View {
             // Drawn live over the frame's glass, with no picture behind it.
             // Not the system's Liquid Glass: it does not turn with a card
             // swinging on its clip, and draws over its whole bounding box.
-            SecretFace()
+            SecretFace(side: photoSize.width)
         } else if isText(item.url), let note = Note.cached(item.url) {
             NoteSheet(note: note, width: photoSize.width, height: photoSize.height)
         } else {
@@ -100,28 +122,28 @@ struct PeggedView: View {
             .frame(width: photoSize.width, height: photoSize.height)
             // Concentric corners: the photo's radius is the frame's minus the
             // inset, the way macOS rounds nested shapes.
-            .clipShape(RoundedRectangle(cornerRadius: Frame.radius - Frame.inset, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: radius - inset, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: Frame.radius - Frame.inset, style: .continuous)
+                RoundedRectangle(cornerRadius: radius - inset, style: .continuous)
                     .strokeBorder(Color.white.opacity(item.isSecret ? 0 : 0.18), lineWidth: 0.5)
             )
             .overlay {
                 // A recording says so with a play button over its first frame.
                 if item.isRecording {
                     Image(systemName: "play.fill")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 11 * scale, weight: .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 28 * scale, height: 28 * scale)
                         .glassFrame(circle: true)
                         .allowsHitTesting(false)
                 }
             }
-            .padding(Frame.inset)
-            .glassFrame(cornerRadius: Frame.radius)
+            .padding(inset)
+            .glassFrame(cornerRadius: radius)
             .overlay {
                 if selected {
-                    RoundedRectangle(cornerRadius: Frame.radius, style: .continuous)
-                        .strokeBorder(Color.accentColor, lineWidth: 3)
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(Color.accentColor, lineWidth: max(1.5, 3 * scale))
                         .allowsHitTesting(false)
                 }
             }
@@ -129,7 +151,7 @@ struct PeggedView: View {
                 // Outside the frame and softer than a selection, like the
                 // ring macOS draws around whatever the keyboard is on.
                 if highlighted {
-                    RoundedRectangle(cornerRadius: Frame.radius + 3.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: radius + 3.5, style: .continuous)
                         .strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 3.5)
                         .padding(-3.5)
                         .allowsHitTesting(false)
@@ -140,34 +162,33 @@ struct PeggedView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, Color.accentColor)
-                        .font(.system(size: 17, weight: .semibold))
-                        .padding(5)
+                        .font(.system(size: max(10, 17 * scale), weight: .semibold))
+                        .padding(5 * scale)
                         .allowsHitTesting(false)
                 }
             }
-            .shadow(color: .black.opacity(lifted ? 0.26 : 0.18), radius: lifted ? 14 : 10, y: lifted ? 8 : 5)
+            .shadow(color: .black.opacity(lifted ? 0.26 : 0.18), radius: (lifted ? 14 : 10) * scale, y: (lifted ? 8 : 5) * scale)
             // Holding presses the photo in slowly, so a long press feels like
             // it is building up to something.
-            .scaleEffect(pressed ? 0.95 : (lifted ? 1.035 : 1), anchor: .top)
+            .scaleEffect(pressed ? 0.95 * lift : lift, anchor: .top)
             .animation(pressed ? .easeInOut(duration: 0.45) : .spring(response: 0.3, dampingFraction: 0.6), value: pressed)
             .opacity(dragging ? 0.45 : 1)
             .overlay(alignment: .topLeading) {
                 // Drawn here, clicked through GrabView, which sits on top. A
-                // cross sends a screenshot to the Trash, from Tendedero's folder
-                // or the one you chose; for a file anywhere else, or one hung
-                // by hand, it only hides it from the line. A pinned photo is
-                // unpinned instead.
+                // cross takes a photo off the line and leaves its file; copied
+                // text and images, which have no other place, go to the Trash.
+                // A pinned photo is unpinned instead.
                 Image(systemName: cornerSymbol)
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 8 * scale, weight: .bold))
                     .foregroundStyle(.primary)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 20 * scale, height: 20 * scale)
                     .glassFrame(circle: true)
-                    .padding(3)
-                    .opacity(hovering && !dragging && !item.held ? 1 : 0)
+                    .padding(3 * scale)
+                    .opacity(hovering && !dragging && !item.held && Self.showsCross(at: scale) ? 1 : 0)
                     .scaleEffect(hovering ? 1 : 0.6)
                     .allowsHitTesting(false)
             }
-            .overlay(GrabArea(item: item, line: line))
+            .overlay(GrabArea(item: item, line: line, scale: scale))
             .overlay(alignment: .bottom) {
                 if copied {
                     Label(L("Copied"), systemImage: "checkmark")
@@ -183,13 +204,14 @@ struct PeggedView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                // Holding Command shows which number copies each of the newest.
+                // Holding Command shows the number of each of the newest: ⌘
+                // copies it, ⌃⌘ pastes it. Small cards have room for that alone.
                 if line.showsNumbers, let n = line.number(of: item.id) {
-                    Text("\u{2318}\(n)")
+                    Text(scale < Self.legible ? "\(n)" : "\(line.numbersPaste ? "\u{2303}" : "")\u{2318}\(n)")
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.primary)
                         .fixedSize()
-                        .padding(.horizontal, 9)
+                        .padding(.horizontal, scale < Self.legible ? 7 : 9)
                         .padding(.vertical, 4)
                         .glassFrame(capsule: true)
                         .offset(y: 14)
@@ -240,6 +262,10 @@ struct PeggedView: View {
             withAnimation(.interpolatingSpring(stiffness: 38, damping: 2.4)) { swing = 0 }
         }
     }
+}
+
+private extension CGSize {
+    func scaled(_ scale: CGFloat) -> CGSize { CGSize(width: width * scale, height: height * scale) }
 }
 
 enum Frame {

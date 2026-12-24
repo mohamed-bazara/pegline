@@ -64,6 +64,7 @@ final class Line: ObservableObject {
     @Published var revealed = false {
         didSet {
             guard revealed != oldValue else { return }
+            if !revealed { hoveredID = nil }
             gustWork?.cancel()
             gustWork = nil
             if revealed { revealedAt = Date(); scheduleGust(); refreshEdited() }
@@ -77,17 +78,15 @@ final class Line: ObservableObject {
     /// uses them to only catch clicks over photos and let the rest through.
     var hitRects: [UUID: CGRect] = [:]
 
-    var maxItems = 8
-    /// How many photos fit across the screen. With Keep on line set, the
-    /// line can hold more, and the rest are reached by scrolling.
-    var visibleCount = 8
-    /// How far the line is scrolled towards older photos, in points; 0 shows
-    /// the newest.
-    @Published var scroll: CGFloat = 0
+    /// How many hang at most. They shrink to make room, see `Layout.fit`.
+    var maxItems = Line.keepRange.upperBound
+
+    /// The photo under the pointer, which grows on a line where they hang
+    /// too small to tell apart.
+    @Published var hoveredID: UUID?
 
     /// Keep on line, from the menu bar: how many photos the line keeps, from
-    /// 1 to 100, or nil for as many as fit across the screen. Earlier versions
-    /// offered only 25, 50 and 100, which read the same.
+    /// 1 to 100, or nil for as many as it can, which is 100.
     nonisolated static let keepRange = 1...100
     nonisolated static var keepOnLine: Int? {
         get {
@@ -212,7 +211,6 @@ final class Line: ObservableObject {
         // The line moves anyway for a new photo, so the gaps close with it.
         sweepFallen()
         if byHand { items.insert(item, at: keptCount) } else { items.append(item) }
-        scroll = 0
         // A full line lets the oldest photo fall off the far end. Only one: a
         // line hung on a wider screen keeps its length here instead of losing
         // several photos to a single capture. Never the one that just came:
@@ -236,7 +234,6 @@ final class Line: ObservableObject {
         item.secret = text
         sweepFallen()
         items.append(item)
-        scroll = 0
         if liveCount > maxItems, let oldest = items.first(where: { !$0.falling && !$0.kept && !$0.held && $0.id != item.id }) {
             letGo(oldest.id)
         }
@@ -261,6 +258,10 @@ final class Line: ObservableObject {
     /// over the whole screen.
     var onFall: ((Pegged) -> Void)?
 
+    /// What is being dragged off the line, until the drop is dealt with. You
+    /// have already pulled it down yourself, so it leaves without a fall.
+    var pulledIDs: Set<UUID> = []
+
     /// Hold, from a photo's menu: the app takes it off the line.
     var onHold: ((UUID) -> Void)?
     /// A click on a held photo's faded trace: it comes back.
@@ -269,12 +270,21 @@ final class Line: ObservableObject {
     func drop(_ id: UUID, quietly: Bool = false) {
         guard let i = items.firstIndex(where: { $0.id == id }), !items[i].falling else { return }
         selectedIDs.remove(id)
-        onFall?(items[i])
+        let pulled = pulledIDs.contains(id)
+        if !pulled { onFall?(items[i]) }
         items[i].falling = true
         hitRects[id] = nil
         save()
         if !quietly { play("Pop", volume: 0.25) }
         lastFall = Date()
+        // Out of sight there is no fall to watch and no gap to keep.
+        if !revealed {
+            sweepFallen()
+        } else if pulled {
+            // The rest close up at once. The card is hidden first, or it
+            // would be seen fading out.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.sweepFallen() }
+        }
     }
 
     /// When the last photo started falling. A fallen photo keeps its empty
@@ -318,6 +328,7 @@ final class Line: ObservableObject {
     /// One after another, and only the first makes a sound. They are one
     /// step, so Put back brings them all back at once.
     private func takeDown(_ live: [Pegged]) {
+        clipboardMovesOn(from: live.map(\.id))
         let step = UUID()
         for (n, item) in live.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06 * Double(n)) { [weak self] in
@@ -341,6 +352,8 @@ final class Line: ObservableObject {
     /// Command is held while the keyboard has the line: each of the newest
     /// photos shows the number that copies it.
     @Published var showsNumbers = false
+    /// Control is held too: the number pastes instead of copying.
+    @Published var numbersPaste = false
 
     /// What the arrows move through: everything on the line as it hangs,
     /// pinned photos included, left to right.
@@ -351,8 +364,7 @@ final class Line: ObservableObject {
         keyboardID.flatMap { id in keyboardOrder.contains { $0.id == id } ? id : nil }
     }
 
-    /// The first press lands on the newest photo; the next ones move along,
-    /// bringing older ones into view on a line that scrolls.
+    /// The first press lands on the newest photo; the next ones move along.
     func moveHighlight(by step: Int) {
         let order = keyboardOrder
         guard !order.isEmpty else { keyboardID = nil; NSSound.beep(); return }
@@ -364,7 +376,6 @@ final class Line: ObservableObject {
             next = order.count - 1
         }
         keyboardID = order[next].id
-        bringIntoView(order[next].id)
     }
 
     func clearHighlight() {
@@ -386,22 +397,6 @@ final class Line: ObservableObject {
         guard let i = loose.lastIndex(where: { $0.id == id }) else { return nil }
         let n = loose.count - i
         return n <= 9 ? n : nil
-    }
-
-    /// Scrolls just enough for a photo to hang whole in view.
-    private func bringIntoView(_ id: UUID) {
-        guard !isSearching, Line.keepOnLine != nil else { return }
-        let all = shown
-        guard all.count > visibleCount, let i = all.firstIndex(where: { $0.id == id }) else { return }
-        let lead = Layout.anchorsPinned(pinnedLead, visible: visibleCount) ? pinnedLead : 0
-        guard i >= lead else { return }
-        // Measured from where the newest hangs: in view between there and
-        // the first place past the pinned ones.
-        let fromNewest = CGFloat(all.count - 1 - i) * Layout.spacing
-        let room = CGFloat(visibleCount - 1 - lead) * Layout.spacing
-        let most = CGFloat(max(0, items.count - visibleCount)) * Layout.spacing
-        let next = min(most, max(0, fromNewest - room, min(scroll, fromNewest)))
-        if next != scroll { scroll = next }
     }
 
     // MARK: Selecting photos
@@ -435,7 +430,7 @@ final class Line: ObservableObject {
     private func copyPhotos(_ photos: [Pegged]) {
         guard !photos.isEmpty else { return }
         if photos.count == 1, let secret = photos[0].secret {
-            copySecret(secret)
+            copySecret(secret, of: photos[0].id)
             flashCopied(photos)
             return
         }
@@ -446,7 +441,7 @@ final class Line: ObservableObject {
     /// Back on the clipboard marked private again, as the password manager
     /// put it there, so no clipboard history keeps it, and as Tendedero's
     /// own, so it does not hang a second time.
-    private func copySecret(_ text: String) {
+    private func copySecret(_ text: String, of id: UUID) {
         let entry = NSPasteboardItem()
         entry.setString(text, forType: .string)
         entry.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
@@ -454,6 +449,7 @@ final class Line: ObservableObject {
         let pb = pasteboard
         pb.clearContents()
         pb.writeObjects([entry])
+        secretOnClipboard = (id, pb.changeCount)
     }
 
     private func flashCopied(_ photos: [Pegged]) {
@@ -492,6 +488,128 @@ final class Line: ObservableObject {
     /// The files last put on the clipboard, and the clipboard's change count
     /// right after. While the count is the same, nothing else has been copied.
     private var onClipboard: (urls: [URL], change: Int)?
+
+    /// What was copied elsewhere and hung from the clipboard, and the change
+    /// count it was copied with: pasting it takes that one down. The
+    /// clipboard keeps what the other app put there.
+    private var copiedElsewhere: (url: URL, change: Int)?
+
+    func cameFromClipboard(_ url: URL, change: Int) {
+        copiedElsewhere = (url, change)
+    }
+
+    /// What hangs here and would be pasted right now. Empty when something
+    /// else is on the clipboard, such as files copied in Finder.
+    private var pasteable: [Pegged] {
+        let change = pasteboard.changeCount
+        var urls: [URL] = []
+        if let onClipboard, onClipboard.change == change { urls = onClipboard.urls }
+        if let copiedElsewhere, copiedElsewhere.change == change { urls.append(copiedElsewhere.url) }
+        return items.filter { item in
+            guard !item.falling else { return false }
+            if item.isSecret { return secretOnClipboard?.change == change && secretOnClipboard?.id == item.id }
+            return urls.contains(item.url)
+        }
+    }
+
+    /// What hangs here and is on the clipboard without the line knowing how it
+    /// got there: a file copied in Finder, or something a dictation app put
+    /// back after typing through the clipboard.
+    private var sameOnClipboard: [Pegged] {
+        let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
+            .map(\.standardizedFileURL.path)
+        let live = items.filter { !$0.falling && !$0.isSecret }
+        guard files.isEmpty else { return live.filter { files.contains($0.url.standardizedFileURL.path) } }
+        guard let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+              let note = live.last(where: { isText($0.url) && words(of: $0.url) == text }) else { return [] }
+        return [note]
+    }
+
+    /// All the words of a copied text, as they would be pasted plain.
+    private func words(of url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let text = url.pathExtension.lowercased() == "rtf"
+            ? NSAttributedString(rtf: data, documentAttributes: nil)?.string : String(decoding: data, as: UTF8.self)
+        return text?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The hidden password last copied from the line: which one, not its text.
+    private var secretOnClipboard: (id: UUID, change: Int)?
+
+    /// ⌘V in another app: what was pasted leaves the line. It stays on the
+    /// clipboard, so it can be pasted again. `picturesOnly` for a terminal,
+    /// where only pictures are pasted with Control and V.
+    func pasted(picturesOnly: Bool = false) {
+        var gone = pasteable
+        if gone.isEmpty { gone = sameOnClipboard }
+        if picturesOnly, !gone.allSatisfy({ !$0.isSecret && !isText($0.url) && !$0.isRecording }) { return }
+        handedOver(gone.map(\.id))
+    }
+
+    /// Pasted or dropped somewhere: they leave the line, except pinned ones,
+    /// which stay until you take them down. Their files stay where they are.
+    /// `canPutBack` is false when the file went with them, into a folder.
+    func handedOver(_ ids: [UUID], canPutBack: Bool = true) {
+        let step = UUID()
+        for item in items where ids.contains(item.id) && !item.falling && !item.kept && !item.held {
+            guard let index = liveIndex(of: item.id) else { continue }
+            drop(item.id, quietly: true)
+            retire(item.url)
+            guard canPutBack, !item.isSecret else { continue }
+            remember(TakenDown(url: item.url, index: index, trashed: nil, kept: item.kept, byHand: item.byHand),
+                     in: step, atPointer: false)
+        }
+    }
+
+    /// The newest of what comes and goes, which ⌘V is meant to paste.
+    var newest: Pegged? { items.last { !$0.falling && !$0.kept && !$0.held } }
+
+    /// Dropped in another app or a folder. `moved` when Finder took the file.
+    func dropped(_ ids: [UUID], moved: Bool) {
+        clipboardMovesOn(from: items.filter { ids.contains($0.id) && !$0.kept }.map(\.id))
+        handedOver(ids, canPutBack: !moved)
+    }
+
+    /// Taken down by hand while it was on the clipboard: ⌘V goes on to the
+    /// newest one left, rather than pasting what you just got rid of. With
+    /// nothing left, or only a password, the clipboard stays as it is.
+    private func clipboardMovesOn(from ids: [UUID]) {
+        guard pasteable.contains(where: { ids.contains($0.id) }),
+              let next = items.last(where: { !$0.falling && !$0.kept && !$0.held && !ids.contains($0.id) }),
+              !next.isSecret else { return }
+        putOnClipboard([next.url])
+    }
+
+    // MARK: Files of its own that left the line
+
+    /// When a copied text or image was pasted or dropped, by path. Whoever
+    /// got it may still be reading the file, as a chat does until you send
+    /// the message, so it goes to the Trash a day later.
+    private static let retiredKey = "retired"
+    private static let retiredFor: TimeInterval = 24 * 60 * 60
+
+    private func retire(_ url: URL) {
+        guard isCopy(url) else { return }
+        var retired = UserDefaults.standard.dictionary(forKey: Self.retiredKey) as? [String: Date] ?? [:]
+        retired[url.path] = Date()
+        UserDefaults.standard.set(retired, forKey: Self.retiredKey)
+    }
+
+    /// Run now and then. What hangs again, or is still on the clipboard, is
+    /// left alone.
+    func trashRetired(now: Date = Date()) {
+        guard let retired = UserDefaults.standard.dictionary(forKey: Self.retiredKey) as? [String: Date],
+              !retired.isEmpty else { return }
+        let hanging = Set(items.filter { !$0.falling }.map(\.url.path))
+        let copied = onClipboard.flatMap { $0.change == pasteboard.changeCount ? Set($0.urls.map(\.path)) : nil } ?? []
+        let left = retired.filter { path, date in
+            if hanging.contains(path) { return false }
+            guard now.timeIntervalSince(date) >= Self.retiredFor, !copied.contains(path) else { return true }
+            try? FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+            return false
+        }
+        if left.count != retired.count { UserDefaults.standard.set(left, forKey: Self.retiredKey) }
+    }
 
     private func putOnClipboard(_ urls: [URL]) {
         // Several notes paste as one text, a blank line apart: most apps
@@ -593,6 +711,7 @@ final class Line: ObservableObject {
     /// Several dropped on the Dock's Trash together: one step puts them all
     /// back.
     func trash(_ ids: [UUID]) {
+        clipboardMovesOn(from: ids)
         let step = UUID()
         for (n, id) in ids.enumerated() { trash(id, quietly: n > 0, step: step) }
     }
@@ -600,6 +719,7 @@ final class Line: ObservableObject {
     func discard(_ ids: [UUID]) {
         guard canDiscard(ids) else { NSSound.beep(); return }
         let photos = actionItems(ids)
+        clipboardMovesOn(from: photos.map(\.id))
         let step = UUID()
         // Finish the whole action before an undo can run. New arrivals are
         // not part of this snapshot, and failed removals stay selected.
@@ -679,15 +799,11 @@ final class Line: ObservableObject {
         return Inbox.isTemporaryFile(item.url) || NoteFolder.contains(item.url)
     }
 
-    /// Whether taking the photo down sends its file to the Trash: one in
-    /// Tendedero's folder, or a screenshot that came by itself into the folder
-    /// you chose for screenshots. That folder holds files of your own too, so
-    /// there it is only ever your hand that does it: the cross, Take down,
-    /// Take everything down. A full line or a photo's time running out leaves
-    /// the file where it is, and so does anything hung by hand.
+    /// Whether taking the photo down sends its file to the Trash: only text
+    /// and images that were copied, which exist nowhere but in the app's own
+    /// folder. A screenshot always stays in the folder macOS saved it to.
     func trashesWhenTakenDown(_ id: UUID) -> Bool {
-        guard let item = items.first(where: { $0.id == id }), !item.isSecret else { return false }
-        return isInInbox(id) || (!item.byHand && Inbox.isInCustomFolder(item.url))
+        !isSecret(id) && isInInbox(id)
     }
 
     func isOnDesktop(_ id: UUID) -> Bool {
@@ -697,7 +813,7 @@ final class Line: ObservableObject {
 
     /// What the button in a photo's corner does.
     enum Corner {
-        /// A file in Tendedero's folder, or a screenshot in the one you chose: to the Trash.
+        /// A copied text or image, in the app's own folder: to the Trash.
         case trash
         /// A file anywhere else, or hung by hand: off the line, file untouched.
         case hide
@@ -718,7 +834,12 @@ final class Line: ObservableObject {
 
     /// The corner cross and "Take down" both end up here. A pinned photo is
     /// never sent to the Trash: it only leaves the line.
-    func discard(_ id: UUID, quietly: Bool = false, step: UUID = UUID()) {
+    func discard(_ id: UUID) {
+        clipboardMovesOn(from: [id])
+        discard(id, quietly: false, step: UUID())
+    }
+
+    private func discard(_ id: UUID, quietly: Bool, step: UUID) {
         if items.first(where: { $0.id == id })?.isSecret == true {
             drop(id, quietly: quietly)
         } else if trashesWhenTakenDown(id), items.first(where: { $0.id == id })?.kept == false {
@@ -729,20 +850,12 @@ final class Line: ObservableObject {
         }
     }
 
-    /// Moves along a line that holds more than fit, from a scroll gesture.
-    func scroll(by delta: CGFloat) {
-        let most = CGFloat(max(0, items.count - visibleCount)) * Layout.spacing
-        let next = min(most, max(0, scroll + delta))
-        if next != scroll { scroll = next }
-    }
-
     /// After Keep on line is lowered, the oldest photos past it go the way
     /// of a full line.
     func trim() {
         while liveCount > maxItems, let oldest = oldestLoose {
             letGo(oldest.id)
         }
-        scroll = 0
     }
 
     /// Keep on line, For how long: photos that have been on the line longer
@@ -753,7 +866,6 @@ final class Line: ObservableObject {
         let old = items.filter { !$0.falling && !$0.kept && !$0.held && now.timeIntervalSince($0.hungAt) >= limit }
         guard !old.isEmpty else { return }
         old.forEach { letGo($0.id) }
-        scroll = 0
     }
 
     /// The oldest photo falling off a full line. A screenshot leaves the line
@@ -952,13 +1064,15 @@ final class Line: ObservableObject {
     /// the photo band or after the last photo has been taken down.
     var onUndoableAction: (() -> Void)?
 
-    private func remember(_ photo: TakenDown, in step: UUID) {
+    /// `atPointer` when it was done with the pointer on the line, where ⌘Z
+    /// then brings it back. After a paste, ⌘Z belongs to the other app.
+    private func remember(_ photo: TakenDown, in step: UUID, atPointer: Bool = true) {
         if let i = steps.lastIndex(where: { $0.id == step }) {
             steps[i].photos.append(photo)
         } else {
             steps.append((step, [photo]))
             if steps.count > Self.maxSteps { steps.removeFirst() }
-            onUndoableAction?()
+            if atPointer { onUndoableAction?() }
         }
     }
 
@@ -1141,14 +1255,16 @@ final class Line: ObservableObject {
     private var gustWork: DispatchWorkItem?
 
     /// Every so often a little wind moves the line. It is the detail that
-    /// makes it feel like an object and not a widget. Tucked away, it rests:
-    /// ordering the panel out does not stop SwiftUI's animation work.
+    /// makes it feel like an object and not a widget. A crowded line hangs
+    /// still: that many photos swinging would be work for little charm.
+    /// Tucked away, it rests: ordering the panel out does not stop SwiftUI's
+    /// animation work.
     private func scheduleGust() {
         guard revealed, Date().timeIntervalSince(revealedAt) < 60 else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.revealed else { return }
             self.gustWork = nil
-            if !self.items.isEmpty && self.draggingID == nil { self.gust += 1 }
+            if !self.items.isEmpty, self.items.count <= 30, self.draggingID == nil { self.gust += 1 }
             self.scheduleGust()
         }
         gustWork = work

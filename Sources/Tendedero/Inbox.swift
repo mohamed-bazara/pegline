@@ -1,65 +1,62 @@
 import Foundation
 
-/// Inbox mode: Tendedero takes over where screenshots go.
+/// Where Pegline keeps its own files, and the one macOS screenshot setting it
+/// touches.
 ///
-/// It changes the macOS screenshot settings in the Options menu of
-/// Cmd+Shift+5: the floating thumbnail is turned off, so the file is written
-/// at once instead of five seconds later, and captures are saved as files in
-/// the chosen folder, so the Desktop only gets what you keep. Saving to the
-/// clipboard or Preview would leave nothing to hang, and a click on the line
-/// copies anyway. Screen recordings go there too, and hang on the line like
-/// screenshots.
-///
-/// The folder is Pictures/Tendedero unless you choose another, or unless you
-/// used Tendedero before you could choose: then it stays the hidden folder in
-/// Application Support. A screenshot you take off the line goes to the Trash
-/// from either. In a folder you chose, a full line leaves the file there.
-///
-/// The previous values are saved first and put back when the mode is turned
-/// off or the app quits, so macOS is never left pointing at a folder nobody
-/// is watching.
+/// Where screenshots are saved is up to macOS and you: the app reads that
+/// folder and never changes it.
 enum Inbox {
-    static let defaultFolder: URL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Pegline", isDirectory: true)
-
+    /// Copied images are saved here, because they can be private.
     static let privateFolder: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Pegline/Screenshots", isDirectory: true)
     }()
 
+    /// One of Pegline's own files, which goes to the Trash when taken down.
+    static func isTemporaryFile(_ url: URL) -> Bool {
+        url.standardizedFileURL.path.hasPrefix(privateFolder.standardizedFileURL.path + "/")
+    }
+}
+
+/// The floating thumbnail after a screenshot. While it shows, macOS holds the
+/// file back for about five seconds, and it would hang that much later. So it
+/// is off while the app runs, and as it was before once the app quits.
+enum FloatingThumbnail {
     private static let domain = "com.apple.screencapture" as CFString
-    private static let settings = InboxSettings(
-        defaultFolder: defaultFolder, privateFolder: privateFolder, defaults: .standard,
-        read: { CFPreferencesCopyAppValue($0 as CFString, domain) },
-        write: { key, value in
-            // Through cfprefsd, so the screenshot service sees it at once. A
-            // nil value removes the key and returns it to the macOS default.
-            CFPreferencesSetAppValue(key as CFString, value as CFPropertyList?, domain)
-            CFPreferencesAppSynchronize(domain)
-        })
+    private static let key = "show-thumbnail" as CFString
+    /// What it was before: true, false, or absent when it was never set.
+    private static let savedKey = "thumbnailBefore"
 
-    static var folder: URL { settings.folder }
-    static var customFolder: URL? { settings.customFolder }
-
-    static var isEnabled: Bool {
-        get { settings.isEnabled }
-        set { settings.isEnabled = newValue }
+    /// The choice in Settings. On unless turned off.
+    static var isSkipped: Bool {
+        get { !UserDefaults.standard.bool(forKey: "keepThumbnail") }
+        set {
+            UserDefaults.standard.set(!newValue, forKey: "keepThumbnail")
+            if newValue { skip() } else { restore() }
+        }
     }
 
-    static var wasOffered: Bool {
-        get { settings.wasOffered }
-        set { settings.wasOffered = newValue }
+    static func skip() {
+        guard isSkipped else { return }
+        CFPreferencesAppSynchronize(domain)
+        let current = CFPreferencesCopyAppValue(key, domain) as? Bool
+        // Already off: by your choice, or left so by a crash, in which case
+        // what it was before is still saved.
+        guard current != false else { return }
+        UserDefaults.standard.set(current.map { $0 ? "on" : "off" } ?? "unset", forKey: savedKey)
+        write(false)
     }
 
-    static func settle() { settings.settle() }
-    static func apply() throws { try settings.apply() }
-    static func restore() { settings.restore() }
-    static func selectFolder(_ url: URL?) throws { try settings.selectFolder(url) }
+    static func restore() {
+        guard let before = UserDefaults.standard.string(forKey: savedKey) else { return }
+        UserDefaults.standard.removeObject(forKey: savedKey)
+        // Turned on again meanwhile: that is your own choice.
+        guard CFPreferencesCopyAppValue(key, domain) as? Bool == false else { return }
+        write(before == "on" ? true : nil)
+    }
 
-    /// In one of Tendedero's own folders, whichever is chosen now: a
-    /// screenshot taken before a switch still goes to the Trash.
-    static func isTemporaryFile(_ url: URL) -> Bool { settings.isTemporaryFile(url) }
-
-    /// Right in the folder you chose for screenshots.
-    static func isInCustomFolder(_ url: URL) -> Bool { settings.isInCustomFolder(url) }
+    private static func write(_ value: Bool?) {
+        CFPreferencesSetAppValue(key, value as CFPropertyList?, domain)
+        CFPreferencesAppSynchronize(domain)
+    }
 }

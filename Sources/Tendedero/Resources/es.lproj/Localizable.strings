@@ -1,17 +1,11 @@
 /* Spanish. */
 
 /* AppDelegate */
-"Let Tendedero handle your screenshots?" = "¿Quieres que Tendedero se encargue de tus capturas?";
-"Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits." = "Las capturas se colgarán al instante, sin la miniatura flotante, y no se acumularán en el Escritorio. Arrastra una a una carpeta para guardarla, o descártala con la cruz. Puedes desactivarlo desde la barra de menús, y tus ajustes vuelven a ser los de antes al salir de Tendedero.";
-"Turn on" = "Activar";
-"Not now" = "Ahora no";
 "Hide line" = "Ocultar tendedero";
 "Show line" = "Mostrar tendedero";
 "Take everything down" = "Descolgar todo";
 "Put back" = "Volver a colgar";
 "Screenshots" = "Capturas";
-"Handle screenshots" = "Encargarse de las capturas";
-"Screenshots hang instantly and skip the Desktop" = "Las capturas se cuelgan al instante y no pasan por el Escritorio";
 "Copy each screenshot" = "Copiar cada captura";
 "Each new screenshot goes to the clipboard as it hangs" = "Cada captura nueva se copia al portapapeles al colgarse";
 "Open screenshots folder" = "Abrir carpeta de capturas";
@@ -44,8 +38,6 @@
 "When something new hangs" = "Cuando se cuelga algo nuevo";
 "Over full screen apps" = "Sobre apps a pantalla completa";
 "Hang what you copy" = "Colgar lo que copias";
-"Hang what you copy too?" = "¿Colgar también lo que copias?";
-"Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar." = "Las imágenes, el texto y los enlaces que copias también pueden colgarse: el texto como una nota, un enlace con su sitio. Se quedan en este Mac, y nunca se guarda nada de un campo de contraseña. Puedes cambiarlo cuando quieras en Colgar lo que copias, en la barra de menús.";
 "Images" = "Imágenes";
 "Text" = "Texto";
 "Links" = "Enlaces";
@@ -92,8 +84,6 @@
 "Save to Desktop (inbox or Desktop only)" = "Guardar en el escritorio (solo carpeta de Tendedero o escritorio)";
 
 /* Open at login, offered on each install and update */
-"Open Tendedero at login?" = "¿Abrir Tendedero al iniciar sesión?";
-"Tendedero does not open when you log in, so after a restart the line is gone until you open it again." = "Tendedero no se abre al iniciar sesión, así que tras reiniciar la cuerda no está hasta que vuelvas a abrirlo.";
 
 /* Copied text */
 "Text you copy hangs on the line too" = "El texto que copias también se cuelga";
@@ -107,12 +97,6 @@
 "Zoom on hover" = "Ampliar al pasar el puntero";
 
 /* Screenshot location */
-"Screenshot location" = "Ubicación de las capturas";
-"Choose Folder…" = "Elegir carpeta…";
-"Tendedero’s hidden folder" = "Carpeta oculta de Tendedero";
-"Screenshots saved in a folder you choose stay there when you take them off the line." = "Las capturas que se guardan en una carpeta elegida por ti se quedan allí cuando las descuelgas.";
-"Could not use the screenshot folder" = "No se pudo usar la carpeta de capturas";
-"Choose a writable folder and try again." = "Elige una carpeta en la que se pueda escribir e inténtalo de nuevo.";
 
 /* Where the line comes down from */
 "Area" = "Zona";

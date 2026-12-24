@@ -9,8 +9,9 @@ final class ScreenshotWatcher {
     /// extended attribute. In a dedicated folder, any image counts.
     private let onlyTaggedScreenshots: Bool
     /// Screen recordings carry no tag, so they are only picked up in
-    /// the selected capture folder, including a custom destination.
+    /// the folder macOS saves captures to.
     private let acceptsRecordings: Bool
+    private let onlyRecordings: Bool
     /// The names in the folder at the last listing.
     private var known: Set<String>?
     private var source: DispatchSourceFileSystemObject?
@@ -45,19 +46,40 @@ final class ScreenshotWatcher {
 
     /// Watches the folder macOS saves screenshots to, or a given folder.
     /// `anyImage` takes every new image even on the Desktop, for a folder
-    /// the user chose to watch.
-    init(folder: URL? = nil, anyImage: Bool = false, onNew: @escaping (URL) -> Void, onChange: @escaping () -> Void) {
+    /// the user chose to watch. `onlyRecordings` is for the folder of screen
+    /// recordings, when that is another one.
+    init(folder: URL? = nil, anyImage: Bool = false, onlyRecordings: Bool = false, onNew: @escaping (URL) -> Void, onChange: @escaping () -> Void) {
         self.onNew = onNew
         self.onChange = onChange
         self.folder = folder ?? Self.screenshotFolder()
         onlyTaggedScreenshots = !anyImage
             && self.folder.standardizedFileURL.path == Self.desktop.standardizedFileURL.path
-        acceptsRecordings = self.folder.standardizedFileURL.path == Inbox.folder.standardizedFileURL.path
+        acceptsRecordings = folder == nil || onlyRecordings
+        self.onlyRecordings = onlyRecordings
+    }
+
+    /// Where macOS 27 saves screen recordings, if not with the screenshots.
+    static func recordingFolder() -> URL? {
+        guard let raw = CFPreferencesCopyAppValue("location-screenrecording" as CFString, "com.apple.screencapture" as CFString) as? String,
+              !raw.isEmpty else { return nil }
+        let url = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath, isDirectory: true)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue,
+              url.standardizedFileURL.path != screenshotFolder().standardizedFileURL.path else { return nil }
+        return url
+    }
+
+    /// Something a browser or another app downloaded, rather than captured.
+    static func isDownload(_ url: URL) -> Bool {
+        func has(_ name: String) -> Bool {
+            url.withUnsafeFileSystemRepresentation { path in path.map { getxattr($0, name, nil, 0, 0, 0) >= 0 } ?? false }
+        }
+        return has("com.apple.quarantine") && !has("com.apple.metadata:kMDItemIsScreenCapture")
     }
 
     static func screenshotFolder() -> URL {
         let fm = FileManager.default
-        // Read fresh through cfprefsd: inbox mode changes this value at runtime.
+        // Read fresh through cfprefsd: it can change at any time.
         CFPreferencesAppSynchronize("com.apple.screencapture" as CFString)
         // macOS 27 keeps it in "location-screenshot"; earlier versions in "location".
         let domain = "com.apple.screencapture" as CFString
@@ -316,7 +338,7 @@ final class ScreenshotWatcher {
 
     private func isCandidate(_ url: URL) -> Bool {
         if isRecording(url) { return acceptsRecordings }
-        guard Self.imageExtensions.contains(url.pathExtension.lowercased()) else { return false }
+        guard !onlyRecordings, Self.imageExtensions.contains(url.pathExtension.lowercased()) else { return false }
         return onlyTaggedScreenshots ? isScreenCapture(url) : true
     }
 

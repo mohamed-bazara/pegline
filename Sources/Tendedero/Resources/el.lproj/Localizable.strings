@@ -1,17 +1,11 @@
 /* Ελληνικά. Τα κλειδιά αντιστοιχούν στα αγγλικά κείμενα του κώδικα. */
 
 /* AppDelegate */
-"Let Tendedero handle your screenshots?" = "Να αναλάβει το Tendedero τα στιγμιότυπα οθόνης σας;";
-"Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits." = "Τα στιγμιότυπα οθόνης θα κρεμιούνται στο σχοινί αμέσως μόλις τα τραβάτε, χωρίς την αιωρούμενη μικρογραφία, και δεν θα συσσωρεύονται στο Γραφείο εργασίας. Σύρετε κάποιο σε έναν φάκελο για να το κρατήσετε ή αφαιρέστε το με το ×. Μπορείτε να απενεργοποιήσετε αυτήν τη λειτουργία από τη γραμμή μενού. Οι ρυθμίσεις σας επανέρχονται όταν κλείνετε το Tendedero.";
-"Turn on" = "Ενεργοποίηση";
-"Not now" = "Όχι τώρα";
 "Hide line" = "Απόκρυψη σχοινιού";
 "Show line" = "Εμφάνιση σχοινιού";
 "Take everything down" = "Κατέβασμα όλων";
 "Put back" = "Επαναφορά";
 "Screenshots" = "Στιγμιότυπα οθόνης";
-"Handle screenshots" = "Διαχείριση στιγμιοτύπων οθόνης";
-"Screenshots hang instantly and skip the Desktop" = "Τα στιγμιότυπα κρεμιούνται αμέσως, χωρίς να αποθηκεύονται στο Γραφείο εργασίας";
 "Copy each screenshot" = "Αντιγραφή κάθε στιγμιοτύπου";
 "Each new screenshot goes to the clipboard as it hangs" = "Κάθε νέο στιγμιότυπο αντιγράφεται στο πρόχειρο μόλις κρεμαστεί";
 "Open screenshots folder" = "Άνοιγμα φακέλου στιγμιοτύπων οθόνης";
@@ -44,8 +38,6 @@
 "When something new hangs" = "Όταν κρεμιέται κάτι νέο";
 "Over full screen apps" = "Πάνω από εφαρμογές πλήρους οθόνης";
 "Hang what you copy" = "Κρέμασμα όσων αντιγράφετε";
-"Hang what you copy too?" = "Να κρεμιούνται και όσα αντιγράφετε;";
-"Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar." = "Οι εικόνες, τα κείμενα και οι σύνδεσμοι που αντιγράφετε μπορούν επίσης να κρεμιούνται στο σχοινί: το κείμενο ως σημείωση και ο σύνδεσμος με τον ιστότοπό του. Παραμένουν σε αυτό το Mac και δεν αποθηκεύεται ποτέ τίποτα από πεδίο συνθηματικού. Μπορείτε να το αλλάξετε όποτε θέλετε από την επιλογή «Κρέμασμα όσων αντιγράφετε» στη γραμμή μενού.";
 "Images" = "Εικόνες";
 "Text" = "Κείμενο";
 "Links" = "Σύνδεσμοι";
@@ -92,8 +84,6 @@
 "Save to Desktop (inbox or Desktop only)" = "Αποθήκευση στο Γραφείο εργασίας (μόνο από τα εισερχόμενα ή το Γραφείο εργασίας)";
 
 /* Open at login, offered on each install and update */
-"Open Tendedero at login?" = "Να ανοίγει το Tendedero κατά τη σύνδεση;";
-"Tendedero does not open when you log in, so after a restart the line is gone until you open it again." = "Το Tendedero δεν ανοίγει κατά τη σύνδεσή σας, οπότε μετά από επανεκκίνηση το σχοινί δεν εμφανίζεται μέχρι να ανοίξετε ξανά την εφαρμογή.";
 
 /* Copied text */
 "Text you copy hangs on the line too" = "Τα κείμενα που αντιγράφετε κρεμιούνται και αυτά στο σχοινί";
@@ -107,12 +97,6 @@
 "Zoom on hover" = "Μεγέθυνση κατά την κατάδειξη";
 
 /* Screenshot location */
-"Screenshot location" = "Τοποθεσία στιγμιοτύπων οθόνης";
-"Choose Folder…" = "Επιλογή φακέλου…";
-"Tendedero’s hidden folder" = "Κρυφός φάκελος του Tendedero";
-"Screenshots saved in a folder you choose stay there when you take them off the line." = "Τα στιγμιότυπα που αποθηκεύονται σε φάκελο της επιλογής σας μένουν εκεί όταν τα κατεβάζετε από το σχοινί.";
-"Could not use the screenshot folder" = "Δεν ήταν δυνατή η χρήση του φακέλου στιγμιοτύπων";
-"Choose a writable folder and try again." = "Επιλέξτε έναν φάκελο με δικαίωμα εγγραφής και δοκιμάστε ξανά.";
 
 /* Where the line comes down from */
 "Area" = "Περιοχή";

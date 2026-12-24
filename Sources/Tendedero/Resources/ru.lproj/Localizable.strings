@@ -3,17 +3,11 @@
    swift scripts/check-strings.swift to check. */
 
 /* AppDelegate */
-"Let Tendedero handle your screenshots?" = "Позволить Tendedero обрабатывать ваши скриншоты?";
-"Screenshots will hang on the line the instant you take them, without the floating thumbnail, and will not pile up on your Desktop. Drag one to a folder to keep it, or discard it with the cross. You can turn this off from the menu bar, and your settings come back when Tendedero quits." = "Скриншоты будут подвешиваться на верёвку сразу после того, как вы их сделаете, без всплывающих миниатюр, и не будут скапливаться на Рабочем столе. Перетащите скриншот в папку, чтобы сохранить его, или удалите с помощью крестика. Эту функцию можно отключить в строке меню, и ваши настройки вернутся после закрытия Tendedero.";
-"Turn on" = "Включить";
-"Not now" = "Не сейчас";
 "Hide line" = "Спрятать верёвку";
 "Show line" = "Показать верёвку";
 "Take everything down" = "Освободить верёвку";
 "Put back" = "Вернуть обратно";
 "Screenshots" = "Скриншоты";
-"Handle screenshots" = "Вывешивать скриншоты";
-"Screenshots hang instantly and skip the Desktop" = "Скриншоты мгновенно подвешиваются на прищепку минуя Рабочий стол";
 "Copy each screenshot" = "Копировать каждый скриншот";
 "Each new screenshot goes to the clipboard as it hangs" = "Каждый новый скриншот на прищепке копируется в буфер обмена";
 "Open screenshots folder" = "Открыть папку скриншотов";
@@ -46,8 +40,6 @@
 "When something new hangs" = "Когда подвешивается что-то новое";
 "Over full screen apps" = "Поверх полноэкранных приложений";
 "Hang what you copy" = "Что копируемое подвесить";
-"Hang what you copy too?" = "Что копируемое подвешивать ещё?";
-"Images, text and links you copy can hang on the line as well: text as a note, a link with its site. They stay on this Mac, and nothing is ever kept from a password field. Change it anytime under Hang what you copy in the menu bar." = "Изображения, текст и ссылки, которые вы копируете, также можете подвесить на верёвку: текст — в виде заметки, ссылка — как заметка с этой ссылкой. Всё копируемое остаётся на этом Mac, и ничто не копируется из поля ввода пароля. Вы в любое время можете изменить эти настройки в разделе «Что копируемое подвесить» в строке меню.";
 "Images" = "Изображения";
 "Text" = "Текст";
 "Links" = "Ссылки";
@@ -94,8 +86,6 @@
 "Save to Desktop (inbox or Desktop only)" = "Сохранить на Рабочий стол (только входящие или с Рабочего стола)";
 
 /* Open at login, offered on each install and update */
-"Open Tendedero at login?" = "Открывать Tendedero при входе?";
-"Tendedero does not open when you log in, so after a restart the line is gone until you open it again." = "Tendedero не открывается при входе в систему, поэтому после перезагрузки верёвка пропадает, пока вы не откроете приложение снова.";
 
 /* Copied text */
 "Text you copy hangs on the line too" = "Копируемый текст также подвешивается на верёвку";
@@ -109,12 +99,6 @@
 "Zoom on hover" = "Увеличить при наведении";
 
 /* Screenshot location */
-"Screenshot location" = "Папка для скриншотов";
-"Choose Folder…" = "Выбрать папку…";
-"Tendedero’s hidden folder" = "Скрытая папка Tendedero";
-"Screenshots saved in a folder you choose stay there when you take them off the line." = "Скриншоты, сохранённые в выбранной вами папке, остаются там, когда вы снимаете их с верёвки.";
-"Could not use the screenshot folder" = "Не удалось использовать папку для скриншотов";
-"Choose a writable folder and try again." = "Выберите папку, доступную для записи, и попробуйте снова.";
 
 /* Where the line comes down from */
 "Area" = "Область";
