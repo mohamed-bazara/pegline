@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 // copying uses a private pasteboard. Nothing watches the user's screenshots.
 enum Inbox {
     static var folder: URL!
+    static var privateFolder: URL { folder }
     static func isTemporaryFile(_ url: URL) -> Bool {
         url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/")
     }
@@ -410,6 +411,7 @@ struct CheckFailed: Error { let message: String }
                   "Hang on Tendedero pins a photo even on a full line")
         try checkKeyboard()
         try checkHandingOver()
+        try checkLastCopy()
         try checkFit()
         try checkPasteKeys()
         try checkHEICCopies()
@@ -803,6 +805,85 @@ struct CheckFailed: Error { let message: String }
         try check(fm.fileExists(atPath: copied.path), "and for a day after")
         own.trashRetired(now: Date().addingTimeInterval(25 * 60 * 60))
         try check(!fm.fileExists(atPath: copied.path), "Then it goes to the Trash")
+    }
+
+    /// Of what is copied in other apps only the last hangs. Screenshots stay.
+    func checkLastCopy() throws {
+        let notes = NoteFolder.url
+        NoteFolder.url = root.appendingPathComponent("notes", isDirectory: true)
+        defer { NoteFolder.url = notes }
+        func live(_ line: Line) -> [URL] { line.items.filter { !$0.falling }.map(\.url) }
+        func put(_ text: String, _ marks: String...) {
+            let entry = NSPasteboardItem()
+            entry.setString(text, forType: .string)
+            for mark in marks { entry.setData(Data(), forType: .init(mark)) }
+            pasteboard.clearContents()
+            pasteboard.writeObjects([entry])
+        }
+        let shot = try png("Shot 1.png"), later = try png("Shot 2.png")
+        let line = self.line()
+        for key in ["clipboardEnabled", "clipboardTextEnabled", "clipboardLinksEnabled"] { UserDefaults.standard.set(true, forKey: key) }
+        // Wired as in AppDelegate.
+        let watcher = ClipboardWatcher(pasteboard: pasteboard) { url, change in
+            line.forgetCopies(except: url)
+            line.hang(url, quietly: true)
+            line.cameFromClipboard(url, change: change)
+        }
+        watcher.isNewest = { line.newest?.url == $0 }
+        watcher.onOther = { line.forgetCopies() }
+        watcher.isOwn = { line.wroteClipboard(change: $0) }
+        watcher.start()
+        defer { watcher.stop() }
+        var copies: [URL] { live(line).filter { $0 != shot && $0 != later } }
+        func words() -> [String] { copies.compactMap { try? String(contentsOf: $0, encoding: .utf8) } }
+
+        _ = line.hang(shot, quietly: true)
+        put("one"); watcher.check()
+        let one = copies.first
+        try check(words() == ["one"], "Copied text hangs beside the screenshot")
+        put("two"); watcher.check()
+        try check(words() == ["two"] && live(line).contains(shot), "The next copy replaces it, and the screenshot stays")
+        try check(one.map { FileManager.default.fileExists(atPath: $0.path) } == true, "Its file waits a day, as after a paste")
+        let two = copies
+        put("two"); watcher.check()
+        try check(copies == two, "The same text copied again hangs once, as it was")
+
+        // A new screenshot, copied by itself, as by AppDelegate.
+        line.copy(line.hang(later, quietly: true)!); watcher.check()
+        try check(words() == ["two"] && live(line).contains(shot) && live(line).contains(later),
+                  "A new screenshot leaves the older one and the copied text hanging")
+        put("dictated", "org.nspasteboard.TransientType"); watcher.check()
+        try check(words() == ["two"], "What an app puts there for a moment replaces nothing")
+
+        put("three"); watcher.check()
+        watcher.willPaste(); line.pasted()
+        try check(live(line) == [shot, later], "Pasted once, the copy is gone and both screenshots stay")
+
+        put("four"); watcher.check()
+        pasteboard.clearContents()
+        pasteboard.writeObjects([root as NSURL]); watcher.check()
+        try check(live(line) == [shot, later], "A file copied in Finder takes the old copy down too")
+
+        func putPicture(_ url: URL) throws {
+            pasteboard.clearContents()
+            pasteboard.setData(try Data(contentsOf: url), forType: .png)
+            watcher.check()
+            for _ in 0..<40 where !copies.contains(where: { $0.pathExtension == "png" }) { pump(0.05) }
+        }
+        put("five"); watcher.check()
+        try putPicture(shot)
+        try check(copies.count == 1 && copies[0].pathExtension == "png", "A copied picture replaces copied text")
+        line.pin(line.items.first { $0.url == copies[0] && !$0.falling }!.id, quietly: true)
+        put("six"); watcher.check()
+        put("seven"); watcher.check()
+        try check(copies.count == 2 && copies.last.flatMap { try? String(contentsOf: $0, encoding: .utf8) } == "seven",
+                  "A pinned copy stays, beside the last one")
+
+        let old = self.line()
+        let first = try png("Clipboard 1.png", in: Inbox.folder), second = try png("Clipboard 2.png", in: Inbox.folder)
+        for url in [first, shot, second, later] { _ = old.hang(url, quietly: true) }
+        old.keepLastCopy()
+        try check(live(old) == [shot, second, later], "At launch only the newest copy is kept")
     }
 
     /// From one photo to a hundred: all in view, never bigger with more of

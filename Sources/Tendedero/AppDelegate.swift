@@ -125,11 +125,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         FloatingThumbnail.skip()
         restoreSettingsOnTermination()
         startWatcher()
+        line.keepLastCopy()
         clipboardWatcher = ClipboardWatcher { [weak self] url, change in
+            // First, so on a full line it makes room instead of a screenshot.
+            self?.line.forgetCopies(except: url)
             self?.hangCapture(url)
             self?.line.cameFromClipboard(url, change: change)
         }
         clipboardWatcher.isNewest = { [weak self] url in self?.line.newest?.url == url }
+        clipboardWatcher.onOther = { [weak self] in self?.line.forgetCopies() }
+        clipboardWatcher.isOwn = { [weak self] change in self?.line.wroteClipboard(change: change) == true }
         clipboardWatcher.onSecret = { [weak self] text in self?.hangSecret(text) }
         if ClipboardWatcher.isEnabled { clipboardWatcher.start() }
         paste = Paste(
@@ -466,6 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// under Passwords, as a copied image would hang.
     private func hangSecret(_ text: String) {
         let seconds = ClipboardWatcher.passwordSeconds
+        line.forgetCopies(secret: text)
         guard seconds > 0, !line.items.contains(where: { $0.secret == text && !$0.falling }) else { return }
         comeDown(on: nil)
         if line.hangSecret(text, for: TimeInterval(seconds)) == nil { itemsChanged() }

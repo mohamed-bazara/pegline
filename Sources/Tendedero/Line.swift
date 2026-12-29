@@ -498,6 +498,26 @@ final class Line: ObservableObject {
         copiedElsewhere = (url, change)
     }
 
+    /// Whether the line itself last wrote the clipboard, with this change.
+    func wroteClipboard(change: Int) -> Bool { onClipboard?.change == change }
+
+    /// Something new was copied. The line is no clipboard history: whatever
+    /// was copied before leaves, pasted or not. Screenshots stay, and so does
+    /// a copy you pinned or hold. Like a pasted copy, its file goes to the
+    /// Trash a day later, as an app it was dropped in may still read it.
+    func forgetCopies(except url: URL? = nil, secret: String? = nil) {
+        for item in items where !item.falling && !item.kept && !item.held && item.url != url {
+            guard item.isSecret ? item.secret != secret : isCopy(item.url) else { continue }
+            drop(item.id, quietly: true)
+            retire(item.url)
+        }
+    }
+
+    /// At launch, of the copies still hanging only the newest stays.
+    func keepLastCopy() {
+        forgetCopies(except: items.last { !$0.falling && !$0.kept && !$0.held && isCopy($0.url) }?.url)
+    }
+
     /// What hangs here and would be pasted right now. Empty when something
     /// else is on the clipboard, such as files copied in Finder.
     private var pasteable: [Pegged] {

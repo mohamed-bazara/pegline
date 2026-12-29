@@ -1,7 +1,7 @@
 # Pegline
 
-A small native macOS app that hangs every screenshot, and anything you copy,
-on a line at the top of your screen.
+A small native macOS app that hangs every screenshot, and the last thing you
+copied, on a line at the top of your screen.
 
 Pegline is a personal fork of [Tendedero](https://github.com/alejandrobujan/tendedero)
 by [Alejandro Buján](https://alejandrobujan.com), based on version 2.3.0. It is
@@ -40,6 +40,9 @@ scripts/test-selection.sh
 - What you paste with Command and V, or drop anywhere, leaves the line. Its file
   stays. Control, Command and 1 to 9 paste one of the newest straight into the
   app in front.
+- Screenshots stay until you paste them or take them down. Of what you copy only
+  the last thing hangs, until you paste it once or copy something else. A copy
+  you pin stays.
 - Up to 100 things hang at once. They shrink to make room, then more lines
   appear below.
 - A double click takes something down.
